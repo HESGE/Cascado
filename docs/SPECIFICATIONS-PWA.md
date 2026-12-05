@@ -1,6 +1,6 @@
 # Cascado — Spécifications de la PWA
 
-Version 1.66 · Langue du produit : français
+Version 1.67 · Langue du produit : français
 
 ## Périmètre
 
@@ -8,7 +8,7 @@ Deux joueurs partagent un mécanisme de cinq roues à deux faces. Chaque place a
 
 **Options → Glissières et pions** propose cinq pions avec une glissière ou dix pions avec deux glissières par face. Dix pions est le défaut. La préférence locale `ddc-token-count` accepte uniquement 5 ou 10 et concerne les nouvelles parties. Une reprise et une revanche conservent le format de la partie, même après changement de préférence.
 
-Le calage et le départ sont fixes, reconstitués à partir de deux photographies du même jeu. Les files commencent dans l’ordre de 1 à 5. Le premier joueur est tiré au sort à chaque lancement, y compris en revanche. Aucun autre calage, départ ou ordre de pions n’est proposé dans l’interface.
+Le calage et le départ sont fixes, reconstitués à partir de deux photographies du même jeu. **Options → Ordre de départ** propose `ordered` (dans l’ordre, défaut) ou `shuffled` (mélangés), mémorisé sous `ddc-token-order`. Une nouvelle partie mélangée utilise une graine cryptographique fraîche ; le même ordre initial s’applique aux deux faces, séparément dans chaque série. Une reprise et une revanche conservent le mode et le mélange initial, même après changement des options. Les sorties restent de 1 à 5 dans chaque série. Le premier joueur est tiré au sort à chaque lancement, y compris en revanche. Aucun autre calage ou départ des roues n’est proposé.
 
 ## Géométrie et départ
 
@@ -68,7 +68,7 @@ Un humain choisit un prénom mémorisé ou crée un nouveau nom, limité à 20 c
 
 La sauvegarde et son journal utilisent IndexedDB. Les écritures sont ordonnées et le passage de tour attend leur validation. Les noms et préférences sont mémorisés localement, sans compte ni synchronisation.
 
-Une sauvegarde d’un autre profil ou d’une variante retirée reste intacte. Elle n’est ni convertie ni réalignée ; l’accueil explique qu’une nouvelle partie est nécessaire et ne propose pas sa reprise. Seul un nouveau lancement explicite remplace la sauvegarde courante. Les statistiques historiques et les noms restent conservés.
+Les sauvegardes originales cinq/dix pions acceptent les deux ordres initiaux lorsque `isValidStartingTokens` valide leurs métadonnées. Une graine absente ou invalide, ou une propriété inattendue, rend une sauvegarde mélangée incompatible. Une sauvegarde d’un autre profil ou d’une variante retirée reste intacte. Elle n’est ni convertie ni réalignée ; l’accueil explique qu’une nouvelle partie est nécessaire et ne propose pas sa reprise. Seul un nouveau lancement explicite remplace la sauvegarde courante. Les statistiques historiques et les noms restent conservés.
 
 Les statistiques comptent uniquement les résultats révélés, sans doublon au rechargement. Leur remise à zéro demande confirmation. Elle conserve la partie, les préférences et la liste séparée des prénoms mémorisés.
 

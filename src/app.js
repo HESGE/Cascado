@@ -14,7 +14,7 @@ import { getGameSet, gameSetIdForGeometry } from './game-sets.js';
 import { installViewportLock } from './viewport-lock.js';
 import { getOpponentProgress } from './opponent-progress.js';
 import { tokenTotal } from './tokens.js';
-import { configureStartingTokens, tokenOrderMode } from './starting-tokens.js';
+import { configureStartingTokens, tokenOrderMode, isValidStartingTokens } from './starting-tokens.js';
 import { ROTATION_STEP, rotationDetentDelta } from './detents.js';
 import { alignmentHint } from './alignment.js';
 import { createWheelGesture, advanceWheelGesture } from './gesture.js';
@@ -85,6 +85,8 @@ let aiDirtyGame = null;
 let aiSpeed = 'normal';
 let tokenCountPreference = 10;
 try { const saved = localStorage.getItem('ddc-token-count'); if(['5','10'].includes(saved)) tokenCountPreference = Number(saved); } catch { /* Optional preference. */ }
+let tokenOrderPreference = 'ordered';
+try { const saved = localStorage.getItem('ddc-token-order'); if(['ordered','shuffled'].includes(saved)) tokenOrderPreference = saved; } catch { /* Optional preference. */ }
 let humanRoster = loadHumanRoster();
 try { aiSpeed = normalizeAISpeed(localStorage.getItem('ddc-ai-speed')); } catch { /* Optional preference. */ }
 app.dataset.aiSpeed = aiSpeed;
@@ -135,6 +137,7 @@ const displayedView = () => {
 };
 const speedSlot = (compact = false, pause = false) => `<div class="ai-speed-slot${compact ? ' is-compact' : ''}" data-ai-speed-slot data-speed-compact="${compact}" data-speed-pause="${pause}"></div>`;
 const originalFormatLabel = count => count === 5 ? '5 pions · une glissière' : '10 pions · deux glissières';
+const startingOrderLabel = order => order === 'shuffled' ? 'départ mélangé' : 'départ dans l’ordre';
 const gameSetLabel = game => [GEOMETRY_VERSION, ORIGINAL_FIVE_GEOMETRY_VERSION].includes(game.geometryVersion)
   ? `Positionnement original · ${originalFormatLabel(tokenTotal(game.geometryVersion))}`
   : getGameSet(gameSetIdForGeometry(game.geometryVersion)).label;
@@ -249,7 +252,7 @@ function renderHome() {
     <p class="eyebrow">UN TÉLÉPHONE · HUMAINS OU IA</p>
     <h1>À chacun<br>son côté.</h1>
     <p>Tournez les roues. Faites sortir vos pions de 1 à 5 dans l’ordre. Gardez votre plateau pour vous.</p>
-    <p class="muted" data-next-format>Prochaine partie : ${originalFormatLabel(tokenCountPreference)}.</p>
+    <p class="muted" data-next-format>Prochaine partie : ${originalFormatLabel(tokenCountPreference)} · ${startingOrderLabel(tokenOrderPreference)}.</p>
     <div class="actions">
       ${session && !incompatibleSavedGame ? '<button class="primary" data-action="resume">Reprendre la partie</button>' : ''}
       <button class="${session && !incompatibleSavedGame ? 'secondary' : 'primary'}" data-action="new">Nouvelle partie</button>
@@ -259,7 +262,7 @@ function renderHome() {
     ${incompatibleSavedGame ? '<p class="muted" role="status">La partie enregistrée utilise un ancien réglage. Lance une nouvelle partie pour jouer avec le positionnement original. Elle reste conservée jusque-là.</p>' : ''}
     <div class="install-status" id="install-status">${offlineStatus()}</div>
     ${updateAvailable ? '<button class="secondary" data-action="update">Une mise à jour est disponible</button>' : ''}
-    <p class="muted local-note">Sans compte · Partie enregistrée sur cet appareil<br><span data-release>Version 1.66</span></p></section>`;
+    <p class="muted local-note">Sans compte · Partie enregistrée sur cet appareil<br><span data-release>Version 1.67</span></p></section>`;
 }
 
 function renderOptions() {
@@ -270,7 +273,9 @@ function renderOptions() {
     <fieldset class="game-options"><legend>Prochaines parties</legend>
       <label class="field"><span>Glissières et pions</span><select name="token-count" aria-describedby="token-count-help"><option value="5" ${tokenCountPreference===5 ? 'selected' : ''}>Une glissière — 5 pions</option><option value="10" ${tokenCountPreference===10 ? 'selected' : ''}>Deux glissières — 10 pions</option></select></label>
       <p id="token-count-help" class="muted">Même calage et même départ du jeu original. Sors les pions de 1 à 5 dans chaque série. Une reprise ou une revanche conserve son format.</p>
-      <p class="muted" id="game-options-status" role="status">Ce choix s’applique aux nouvelles parties.</p>
+      <label class="field"><span>Ordre de départ</span><select name="token-order" aria-describedby="token-order-help"><option value="ordered" ${tokenOrderPreference==='ordered' ? 'selected' : ''}>Dans l’ordre — 1 à 5</option><option value="shuffled" ${tokenOrderPreference==='shuffled' ? 'selected' : ''}>Jetons mélangés</option></select></label>
+      <p id="token-order-help" class="muted">Le mélange donne la même combinaison aux deux faces. Les sorties restent de 1 à 5 dans chaque série. Une reprise ou une revanche garde son mélange initial.</p>
+      <p class="muted" id="game-options-status" role="status">Ces choix s’appliquent aux nouvelles parties.</p>
     </fieldset>
     <fieldset class="game-options audio-options"><legend>Audio</legend>
       ${audioOption('game-sound', 'Sons du jeu', 'Volume des sons du jeu', 'Roues, jetons et jingles de victoire ou de défaite.', sound.enabled, sound.volume)}
@@ -287,6 +292,16 @@ function renderOptions() {
     app.querySelector('#game-options-status').textContent = stored
       ? 'Format enregistré pour les nouvelles parties. Une reprise ou une revanche garde son format.'
       : 'Format conservé pour cette fenêtre. Le navigateur ne permet pas son enregistrement.';
+  });
+  app.querySelector('[name="token-order"]').addEventListener('change', event => {
+    const order = event.target.value;
+    if(!['ordered','shuffled'].includes(order)) return;
+    tokenOrderPreference = order;
+    let stored = true;
+    try { localStorage.setItem('ddc-token-order', order); } catch { stored = false; }
+    app.querySelector('#game-options-status').textContent = stored
+      ? 'Ordre de départ enregistré pour les nouvelles parties. Une reprise ou une revanche garde son mélange initial.'
+      : 'Ordre de départ conservé pour cette fenêtre. Le navigateur ne permet pas son enregistrement.';
   });
   bindAudioOption('game-sound', SOUND_PREFERENCE_KEY, SOUND_VOLUME_KEY,
     enabled => sound.setEnabled(enabled), volume => sound.setVolume(volume));
@@ -503,6 +518,8 @@ function prepare(replace = false, rematch = false) {
   mode = 'preparation';
   const count = rematch && session ? tokenTotal(session.game.geometryVersion) : tokenCountPreference;
   const geometryVersion = getGameSet('reference', count).geometryVersion;
+  const order = rematch && session ? tokenOrderMode(session.game) : tokenOrderPreference;
+  const tokenSeed = order === 'shuffled' && rematch ? session.game.tokenStart.seed : null;
   const names = [0, 1].map(index => {
     const previous = session?.game.gameMode && session.game.gameMode !== 'classic' ? null : session?.game.players[index];
     const savedName = previous && playerSettings(previous).controller === 'human' ? normalizeHumanName(previous.name) : null;
@@ -524,7 +541,7 @@ function prepare(replace = false, rematch = false) {
   }).join('');
   app.innerHTML = `<section class="screen preparation">${brand}<p class="eyebrow">${rematch ? 'REVANCHE' : 'NOUVELLE PARTIE'}</p><h1>Qui joue ?</h1><p>Choisis un nom enregistré ou crée-en un nouveau. Les noms restent sur cet appareil.</p>
     <form id="setup">${fields}<div data-setup-speed ${settings.some(config => config.controller === 'ai') ? '' : 'hidden'}>${speedSlot()}</div>
-    <p class="muted">Positionnement original · ${originalFormatLabel(count)} · dans l’ordre.<br>Le premier joueur sera tiré au sort au lancement.</p>
+    <p class="muted">Positionnement original · ${originalFormatLabel(count)} · ${startingOrderLabel(order)}.<br>Le premier joueur sera tiré au sort au lancement.</p>
     <p class="muted roster-status" id="roster-status" role="status" aria-live="polite" hidden></p>
     ${replace ? '<p class="replacement-note">Démarrer remplacera la partie enregistrée sur cet appareil.</p>' : ''}
     <button class="primary" type="submit">${replace ? 'Remplacer et commencer' : 'Commencer la partie'}</button></form>
@@ -609,7 +626,8 @@ function prepare(replace = false, rematch = false) {
     const chosenStarter = crypto.getRandomValues(new Uint8Array(1))[0] & 1;
     const game = configurePlayers(createGame(chosenNames, chosenStarter, geometryVersion), configurations);
     configureStartingPosition(game, {mode:ORIGINAL_START_MODE, seed:1}, 1);
-    configureStartingTokens(game, 'ordered', 1);
+    const seed = order === 'shuffled' ? tokenSeed ?? crypto.getRandomValues(new Uint32Array(1))[0] : 1;
+    configureStartingTokens(game, order, seed);
     humanRoster = rememberHumanNames(humanRoster, chosenNames.map((name, index) => configurations[index].controller === 'human' ? name : null));
     ensureStatisticsIdentity(game);
     session = newSession(game);
@@ -1329,10 +1347,11 @@ function renderRules() {
   mode='rules';
   const count = session && !incompatibleSavedGame ? tokenTotal(session.game.geometryVersion) : tokenCountPreference;
   const geometryVersion = getGameSet('reference', count).geometryVersion;
+  const order = session && !incompatibleSavedGame ? tokenOrderMode(session.game) : tokenOrderPreference;
   app.innerHTML=`<section class="screen rules">${brand}<p class="eyebrow">LES RÈGLES</p><h1>Fais-les tomber.<br>Dans le bon ordre.</h1>
     ${rulesPreviewMarkup({geometryVersion})}
     <ol><li>${count === 5 ? 'Chacun possède cinq pions : une série de 1 à 5 dans une seule glissière.' : 'Chacun possède dix pions : une série de 1 à 5 à gauche et une autre à droite, distinguées par leur couleur et leur symbole.'}</li><li>À ton tour, choisis une roue et tourne-la lentement. Les deux faces bougent ensemble.</li><li>Tu peux t’arrêter, reprendre et changer de sens sur cette même roue.</li><li>La dernière roue jouée par l’adversaire est interdite. Exception : ton dernier pion est encore dans la roue 5.</li><li>Pour gagner, sors les ${count === 5 ? 'cinq' : 'dix'} pions en respectant l’ordre de 1 à 5 ${count === 5 ? 'de ta série.' : 'dans chaque série. Tu peux alterner les deux séries.'} Une sortie hors ordre fait perdre son propriétaire.</li><li>Contre une IA, appuie sur « Terminer mon tour » et garde le téléphone. À deux humains, appuie sur « Terminer et masquer », puis donne le téléphone au joueur indiqué. Il appuie une seule fois sur le bouton à son prénom pour afficher son plateau.</li></ol>
-    <p>Les roues et leur position de départ reprennent les deux faces du jeu original photographié. Les pions commencent toujours dans l’ordre. Dans Options, choisis une glissière avec cinq pions ou deux glissières avec dix pions pour les nouvelles parties. Une reprise ou une revanche garde son format. Le premier joueur est tiré au sort, y compris en revanche.</p>
+    <p>Les roues et leur position de départ reprennent les deux faces du jeu original photographié. ${order === 'shuffled' ? 'Le départ est mélangé, avec la même combinaison de numéros sur les deux faces. Il faut toujours les faire sortir de 1 à 5 dans chaque série.' : 'Les pions commencent dans l’ordre de 1 à 5.'} Dans Options, choisis une ou deux glissières et un départ dans l’ordre ou mélangé pour les nouvelles parties. Une reprise ou une revanche garde son format et son mélange initial. Le premier joueur est tiré au sort, y compris en revanche.</p>
     <p>Pose le doigt sur une roue, maintiens-le et fais-le glisser autour de son centre. La roue suit ton mouvement dans les deux sens. Approche un passage : le guidage centre l’ouverture et le repère devient doré. Poursuis ton geste pour dépasser ce cran. Relâche pour t’arrêter. Si tu touches le moyeu, éloigne d’abord le doigt du centre. Au clavier, sélectionne une roue avec Entrée ou Espace, puis utilise les flèches gauche et droite.</p>
     <p>Un jeton passe quand les deux ouvertures sont bien face à face dans l’axe du passage et que la réception est libre. Si la réception est fermée, prépare cette roue lors d’un autre tour. Les petits repères fixes indiquent les passages.</p>
     <p>En bas du plateau, les jetons déjà arrivés de l’autre joueur apparaissent en transparence, avec son compteur. Ses jetons encore en jeu restent sur sa propre face.</p>
@@ -1557,7 +1576,7 @@ async function boot() {
     incompatibleSavedGame = Boolean(session && (
       ![GEOMETRY_VERSION, ORIGINAL_FIVE_GEOMETRY_VERSION].includes(session.game.geometryVersion) || (session.game.gameMode !== undefined && session.game.gameMode !== 'classic')
       || session.game.series !== undefined || ![5,10].includes(tokenTotal(session.game.geometryVersion))
-      || tokenOrderMode(session.game) !== 'ordered'
+      || !isValidStartingTokens(session.game)
       || normalizeStartConfig(session.game.startConfig)?.mode !== ORIGINAL_START_MODE
     ));
     const identified = session && !incompatibleSavedGame && await ensureLegacyStatisticsIdentity(session.game);

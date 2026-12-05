@@ -13,7 +13,7 @@ import { configureStartingPosition, normalizeStartConfig, ORIGINAL_START_MODE,
   miroir50RematchSeed, miroir50ScheduleEntry } from '../src/starting-position.js';
 import { GAME_SETS, getGameSet, gameSetIdForGeometry } from '../src/game-sets.js';
 import { loadHumanRoster, normalizeHumanName, mergeHumanNames, rememberHumanNames, removeHumanName } from '../src/player-roster.js';
-import { TOKEN_ORDERS, configureStartingTokens, tokenOrderMode } from '../src/starting-tokens.js';
+import { TOKEN_ORDERS, configureStartingTokens, tokenOrderMode, isValidStartingTokens } from '../src/starting-tokens.js';
 import { tokenTotal } from '../src/tokens.js';
 
 const source = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
@@ -50,6 +50,7 @@ function harness(saved = null, options = {}) {
   const formListeners = new Map();
   const calls = [];
   const saves = [];
+  const tokenSeedDraws = [];
   const preferences = options.preferences ?? new Map();
   const storage = { getItem: name => preferences.get(name) ?? null, setItem: (name, value) => preferences.set(name, value) };
   // Mechanical setup tests begin with two already known humans. This is input
@@ -76,7 +77,7 @@ function harness(saved = null, options = {}) {
     gameStartPreference: options.gameStartPreference ?? ORIGINAL_START_MODE,
     tokenOrderPreference: options.tokenOrderPreference ?? 'ordered',
     tokenCountPreference: options.tokenCountPreference ?? 10, tokenTotal,
-    TOKEN_ORDERS, configureStartingTokens, tokenOrderMode,
+    TOKEN_ORDERS, configureStartingTokens, tokenOrderMode, isValidStartingTokens,
     humanRoster: fixtureRoster,
     normalizeHumanName, mergeHumanNames,
     rememberHumanNames: (roster, names, suppliedStorage = storage) => rememberHumanNames(roster, names, suppliedStorage),
@@ -93,7 +94,7 @@ function harness(saved = null, options = {}) {
       getRandomValues(array) {
         if (array.BYTES_PER_ELEMENT === 1) {
           for (let index = 0; index < array.length; index++) array[index] = options.starterDraws?.[index] ?? 0;
-        } else array[0] = 42;
+        } else { array[0] = options.tokenSeeds?.[tokenSeedDraws.length] ?? 42; tokenSeedDraws.push(array[0]); }
         return array;
       },
       randomUUID: () => 'setup-test-game',
@@ -121,7 +122,7 @@ function harness(saved = null, options = {}) {
   vm.runInContext(setup, context, { filename: 'app-original-start-setup.js' });
   const prepare = vm.runInContext('prepare', context);
   return {
-    context, app, calls, saves, preferences, prepare, masks: () => masks,
+    context, app, calls, saves, preferences, prepare, tokenSeedDraws, masks: () => masks,
     defaults: () => formDefaults(app.innerHTML),
     async submit(values = {}) {
       overrides = values;
@@ -134,7 +135,7 @@ function harness(saved = null, options = {}) {
   };
 }
 
-function assertOriginal(game, starter = 0, count = 10) {
+function assertOriginal(game, starter = 0, count = 10, order = 'ordered') {
   assert.equal(game.geometryVersion, count === 5 ? ORIGINAL_FIVE_GEOMETRY_VERSION : GEOMETRY_VERSION);
   assert.equal(game.gameSetId, 'reference');
   assert.equal(tokenTotal(game.geometryVersion), count);
@@ -143,12 +144,18 @@ function assertOriginal(game, starter = 0, count = 10) {
   assert.deepEqual(game.angles, [...ORIGINAL_START_ANGLES]);
   assert.equal(game.starter, starter);
   assert.equal(game.active, starter);
-  assert.equal(tokenOrderMode(game), 'ordered');
-  assert.equal(game.tokenStart, undefined);
+  assert.equal(tokenOrderMode(game), order);
+  assert.equal(isValidStartingTokens(game), true);
+  if(order === 'ordered') assert.equal(game.tokenStart, undefined);
+  else { assert.equal(game.tokenStart.mode, 'shuffled'); assert.ok(Number.isInteger(game.tokenStart.seed)); }
   assert.equal(game.gameMode, undefined);
   assert.equal(game.series, undefined);
   assert.equal(game.simulationMode, undefined);
-  for(const face of game.faces) assert.deepEqual(face.queue, Array.from({length:count},(_,index)=>index+1));
+  for(const face of game.faces) {
+    if(order === 'ordered') assert.deepEqual(face.queue, Array.from({length:count},(_,index)=>index+1));
+    else for(let lane=0;lane<count;lane+=5) assert.deepEqual([...face.queue.slice(lane,lane+5)].sort((a,b)=>a-b),Array.from({length:5},(_,index)=>lane+index+1));
+  }
+  assert.deepEqual(game.faces[0].queue,game.faces[1].queue);
   assert.notEqual(game.faces[0].queue, game.faces[1].queue);
 }
 
@@ -188,19 +195,19 @@ test('setup has only player choices, four AI levels and no obsolete variant or s
 
 for(const set of ['reference','miroir-50']) for(const count of [5,10]) for(const order of ['ordered','shuffled'])
   for(const start of ['classic','varied',ORIGINAL_START_MODE]) {
-    test(`original ${count}-token setup honors the format and ignores retired ${set}/${order}/${start} settings`, async () => {
+    test(`original ${count}-token setup honors the format and uses ${order} order and ignores retired ${set}/${start} settings`, async () => {
       const preferences = new Map([['ddc-game-set',set],['ddc-token-count',String(count)],['ddc-token-order',order],['ddc-game-start-mode',start]]);
       const h = harness(null, { preferences, setPreference:set, tokenCountPreference:count, tokenOrderPreference:order,
         gameStartPreference:start, preference:start, starterDraws:[1] });
       h.prepare();
       await h.submit({'game-set':set,'token-count':count,'token-order':order,'start-mode':start,
         'game-mode':'legacy-mode', legacyFeature:'unavailable', 'series-count':100, 'simulation-mode':'headless'});
-      assertOriginal(h.context.session.game,1,count);
+      assertOriginal(h.context.session.game,1,count,order);
       assert.equal(h.calls.length,1);
       assert.equal(h.calls[0].config.mode,ORIGINAL_START_MODE);
       assert.equal(h.saves.length,1);
       assert.equal(h.saves[0].meta.type,'new-game');
-      assertOriginal(h.saves[0].session.game,1,count);
+      assertOriginal(h.saves[0].session.game,1,count,order);
       for(const [key,value] of [['ddc-game-set',set],['ddc-token-count',String(count)],['ddc-token-order',order],['ddc-game-start-mode',start]]) {
         assert.equal(preferences.get(key),value,'removed preferences are not rewritten');
       }
@@ -259,12 +266,12 @@ for(const kind of ['current','five','legacy-five','shuffled','mirror','legacy-mo
       saved.game.statsId=seriesGameId(saved.game.series);saved.game.simulationMode='headless';
     }
     configurePlayers(saved.game,[{controller:'ai',level:'hard'},{controller:'ai',level:'expert'}]);
-    const before=structuredClone(saved), h=harness(saved,{starterDraws:[1],incompatibleSavedGame:!['current','five'].includes(kind)});
+    const before=structuredClone(saved), h=harness(saved,{starterDraws:[1],incompatibleSavedGame:!['current','five','shuffled'].includes(kind)});
     await h.click('rematch');
     assert.equal(h.context.session,saved);assert.deepEqual(saved,before);assert.equal(h.saves.length,0);
     await h.submit();
     assert.notEqual(h.context.session,saved);assert.deepEqual(saved,before);
-    assertOriginal(h.context.session.game,1,tokenTotal(saved.game.geometryVersion));
+    assertOriginal(h.context.session.game,1,tokenTotal(saved.game.geometryVersion),tokenOrderMode(saved.game));
     assert.deepEqual(Array.from(h.context.session.game.players,player=>player.level),['hard','expert']);
     assert.equal(h.context.incompatibleSavedGame,false);
     assert.equal(h.saves.length,1);
@@ -384,12 +391,14 @@ for(const [stored,expected] of [[null,10],['5',5],['10',10],['6',10],['05',10],[
   });
 }
 
-function formatScreensHarness({count=10,saved=null,incompatible=false,blocked=false}={}) {
+function formatScreensHarness({count=10,order='ordered',saved=null,incompatible=false,blocked=false}={}) {
   const changes=new Map(),writes=[],previews=[];
-  const countControl={value:String(count),addEventListener:(event,callback)=>changes.set(event,callback)};
+  const countControl={value:String(count),addEventListener:(event,callback)=>changes.set(`count-${event}`,callback)};
+  const orderControl={value:order,addEventListener:(event,callback)=>changes.set(`order-${event}`,callback)};
   const status={textContent:''};
-  const app={innerHTML:'',querySelector:selector=>selector==='[name="token-count"]'?countControl:selector==='#game-options-status'?status:null};
-  const context=vm.createContext({app,tokenCountPreference:count,session:saved,incompatibleSavedGame:incompatible,
+  const app={innerHTML:'',querySelector:selector=>selector==='[name="token-count"]'?countControl:selector==='[name="token-order"]'?orderControl:selector==='#game-options-status'?status:null};
+  const context=vm.createContext({app,tokenCountPreference:count,tokenOrderPreference:order,session:saved,incompatibleSavedGame:incompatible,
+    tokenOrderMode,startingOrderLabel:value=>value==='shuffled'?'départ mélangé':'départ dans l’ordre',
     brand:'CASCADO',originalFormatLabel:value=>value===5?'5 pions · une glissière':'10 pions · deux glissières',
     stopMotion(){},audioOption:()=>'',bindAudioOption(){},focusFirst(){},getGameSet,tokenTotal,
     sound:{enabled:true,volume:35},musicEnabled:true,musicVolume:20,
@@ -401,7 +410,8 @@ function formatScreensHarness({count=10,saved=null,incompatible=false,blocked=fa
     +between('function renderRules()','\nasync function confirmReveal'),context);
   return {context,app,writes,previews,status,
     options:()=>vm.runInContext('renderOptions()',context),rules:()=>vm.runInContext('renderRules()',context),
-    choose(value){countControl.value=String(value);changes.get('change')({target:countControl});},
+    choose(value){countControl.value=String(value);changes.get('count-change')({target:countControl});},
+    chooseOrder(value){orderControl.value=value;changes.get('order-change')({target:orderControl});},
   };
 }
 
@@ -410,7 +420,7 @@ for(const count of [5,10]) test(`options persist the ${count}-token format witho
   const h=formatScreensHarness({saved});h.options();h.choose(count);
   assert.equal(h.context.tokenCountPreference,count);assert.deepEqual(h.writes,[['ddc-token-count',String(count)]]);
   assert.deepEqual(saved,before);
-  assert.doesNotMatch(h.app.innerHTML,/name="(?:game-set|start-mode|token-order|game-mode)"/);
+  assert.doesNotMatch(h.app.innerHTML,/name="(?:game-set|start-mode|game-mode)"/);
   h.choose(6);assert.equal(h.context.tokenCountPreference,count);assert.equal(h.writes.length,1);
 });
 
@@ -435,4 +445,56 @@ test('rules ignore the format of an incompatible old match and preview the selec
   const h=formatScreensHarness({saved,incompatible:true,count:10});h.rules();
   assert.deepEqual(h.previews,[GEOMETRY_VERSION]);assert.match(h.app.innerHTML,/Chacun possède dix pions/);
   assert.deepEqual(saved,before);
+});
+
+
+for(const [stored,expected] of [[null,'ordered'],['ordered','ordered'],['shuffled','shuffled'],['unknown','ordered'],['','ordered']]) {
+  test(`starting-order preference ${String(stored)} loads as ${expected}`,()=>{
+    const context=vm.createContext({localStorage:{getItem:()=>stored}});
+    vm.runInContext(between('let tokenOrderPreference =','\nlet humanRoster ='),context);
+    assert.equal(vm.runInContext('tokenOrderPreference',context),expected);
+  });
+}
+
+for(const count of [5,10]) {
+  test(`new ${count}-token shuffles draw fresh seeds and give both faces identical lanes`,async()=>{
+    const h=harness(null,{tokenCountPreference:count,tokenOrderPreference:'shuffled',tokenSeeds:[123,456]});
+    h.prepare();assert.match(h.app.innerHTML,/départ mélangé/);await h.submit();
+    const first=structuredClone(h.context.session.game);assertOriginal(first,0,count,'shuffled');
+    assert.equal(first.tokenStart.seed,123);
+    h.prepare();await h.submit();const second=h.context.session.game;assertOriginal(second,0,count,'shuffled');
+    assert.equal(second.tokenStart.seed,456);assert.deepEqual(h.tokenSeedDraws,[123,456]);
+    assert.notDeepEqual(second.faces[0].queue,first.faces[0].queue);
+  });
+  for(const order of ['ordered','shuffled']) test(`${count}-token ${order} rematch preserves its original arrangement despite future settings`,async()=>{
+    const saved=sessionFor(ORIGINAL_START_MODE,getGameSet('reference',count).geometryVersion);
+    configureStartingTokens(saved.game,order,123);const initial=[...saved.game.faces[0].queue];
+    rotate(saved.game,1,20);const before=structuredClone(saved);
+    const h=harness(saved,{tokenCountPreference:count===5?10:5,tokenOrderPreference:order==='ordered'?'shuffled':'ordered',tokenSeeds:[999]});
+    h.prepare(true,true);await h.submit();
+    assertOriginal(h.context.session.game,0,count,order);
+    assert.deepEqual(h.context.session.game.faces[0].queue,initial);
+    assert.deepEqual(h.context.session.game.faces[1].queue,initial);
+    if(order==='shuffled')assert.equal(h.context.session.game.tokenStart.seed,123);
+    assert.deepEqual(h.tokenSeedDraws,[],'a rematch draws no new shuffle seed');assert.deepEqual(saved,before);
+  });
+}
+
+for(const order of ['ordered','shuffled']) test(`options persist ${order} starting order without changing the current match`,()=>{
+  const saved=sessionFor(),before=structuredClone(saved),h=formatScreensHarness({saved});h.options();h.chooseOrder(order);
+  assert.equal(h.context.tokenOrderPreference,order);assert.deepEqual(h.writes,[['ddc-token-order',order]]);assert.deepEqual(saved,before);
+  h.chooseOrder('unknown');assert.equal(h.context.tokenOrderPreference,order);assert.equal(h.writes.length,1);
+  assert.match(h.app.innerHTML,/Les sorties restent de 1 à 5/);
+});
+
+test('shuffle preference storage failure keeps the selection in this window',()=>{
+  const h=formatScreensHarness({blocked:true});h.options();h.chooseOrder('shuffled');
+  assert.equal(h.context.tokenOrderPreference,'shuffled');assert.deepEqual(h.writes,[]);assert.match(h.status.textContent,/cette fenêtre/);
+});
+
+test('rules explain shuffled starts and retain the required ascending exits',()=>{
+  const h=formatScreensHarness({order:'shuffled'});h.rules();
+  assert.match(h.app.innerHTML,/Le départ est mélangé/);assert.match(h.app.innerHTML,/même combinaison/);assert.match(h.app.innerHTML,/sortir de 1 à 5/);
+  const saved=sessionFor();configureStartingTokens(saved.game,'shuffled',123);
+  const current=formatScreensHarness({saved,order:'ordered'});current.rules();assert.match(current.app.innerHTML,/Le départ est mélangé/);
 });

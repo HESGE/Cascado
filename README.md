@@ -1,6 +1,6 @@
 # Cascado
 
-Version 1.66 · PWA en français pour deux joueurs, principalement en portrait sur smartphone.
+Version 1.67 · PWA en français pour deux joueurs, principalement en portrait sur smartphone.
 
 [Jouer à Cascado](https://hesge.github.io/Cascado/) · [Code source](https://github.com/HESGE/Cascado)
 
@@ -10,7 +10,7 @@ Tournez cinq roues communes pour faire descendre vos pions dans le bon ordre. Ch
 
 Dans **Options → Glissières et pions**, choisissez une glissière avec cinq pions ou deux glissières avec dix pions par face. Dix pions est le choix par défaut. Le choix est mémorisé pour les prochaines nouvelles parties ; une reprise et une revanche conservent le format de la partie.
 
-Les deux formats partagent le calage et le départ reconstitués à partir de deux photos du même jeu original. Les pions commencent dans l’ordre. Le premier joueur est tiré au sort à chaque nouvelle partie et revanche.
+Les deux formats partagent le calage et le départ reconstitués à partir de deux photos du même jeu original. Dans **Options → Ordre de départ**, choisissez les pions dans l’ordre (défaut) ou mélangés. Une nouvelle partie tire un mélange frais, identique pour les deux faces. Une reprise et une revanche conservent le mode et le mélange initial, même après changement d’option. Les sorties restent de 1 à 5 dans chaque série. Le premier joueur est tiré au sort à chaque nouvelle partie et revanche.
 
 À votre tour, choisissez une roue et faites glisser le doigt autour de son centre. Vous pouvez changer de sens et reprendre cette même roue avant de terminer le tour. Le guidage centre les ouvertures sur les passages. La roue jouée précédemment par l’adversaire est interdite, sauf lorsque votre dernier pion est encore dans la roue 5.
 

@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { createGame } from '../src/engine.js';
 import { GEOMETRY_VERSION, ORIGINAL_FIVE_GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION, MIRROR_GEOMETRY_VERSION } from '../src/geometry.js';
 import { configureStartingPosition, normalizeStartConfig, ORIGINAL_START_MODE, MIROIR50_START_MODE } from '../src/starting-position.js';
-import { configureStartingTokens, tokenOrderMode } from '../src/starting-tokens.js';
+import { configureStartingTokens, tokenOrderMode, isValidStartingTokens } from '../src/starting-tokens.js';
 import { seriesOf, createSeries } from '../src/series.js';
 import { tokenTotal } from '../src/tokens.js';
 import { newSession } from '../src/flow.js';
@@ -31,7 +31,7 @@ function bootHarness({ saved = null, statistics = { profiles: [] }, statisticsEr
   const app = { dataset: {} };
   const context = vm.createContext({
     app, session: null, storageReady: false, incompatibleSavedGame:false,
-    GEOMETRY_VERSION, ORIGINAL_FIVE_GEOMETRY_VERSION, ORIGINAL_START_MODE, normalizeStartConfig, tokenOrderMode, tokenTotal, seriesOf,
+    GEOMETRY_VERSION, ORIGINAL_FIVE_GEOMETRY_VERSION, ORIGINAL_START_MODE, normalizeStartConfig, tokenOrderMode, isValidStartingTokens, tokenTotal, seriesOf,
     humanRoster: loadHumanRoster(storage), playerSettings, mergeHumanNames,
     hasStoredHumanRoster: (suppliedStorage = storage) => hasStoredHumanRoster(suppliedStorage),
     rememberHumanNames: (roster, names) => rememberHumanNames(roster, names, storage),
@@ -187,7 +187,7 @@ test('a corrupt roster is recovered once, then later historical names are not im
   assert.deepEqual(loadHumanRoster(reopened.storage).names, ['Anaïs']);
 });
 
-for(const kind of ['previous','reference','shuffled','series','missing-start']) {
+for(const kind of ['previous','reference','series','missing-start']) {
   test(`startup preserves an incompatible ${kind} match without migration or resume`, async () => {
     let game;
     if(kind==='previous') game=createGame(['Ancien A','Ancien B'],0,PREVIOUS_GEOMETRY_VERSION);
@@ -213,3 +213,19 @@ test('startup accepts the original five-token format without changing its pose o
   assert.equal(h.context.incompatibleSavedGame,false);assert.equal(h.calls.mask,1);assert.equal(h.calls.home,0);
   assert.deepEqual(saved,before);assert.deepEqual(h.calls.persist,[]);assert.deepEqual(h.calls.failures,[]);
 });
+
+for(const geometryVersion of [GEOMETRY_VERSION,ORIGINAL_FIVE_GEOMETRY_VERSION]) test(`startup resumes a valid shuffled ${geometryVersion} match without changing its data`,async()=>{
+  const game=configureStartingPosition(createGame(['Camille','Léa'],0,geometryVersion),{mode:ORIGINAL_START_MODE});
+  configureStartingTokens(game,'shuffled',123);const saved=newSession(game),before=structuredClone(saved),h=bootHarness({saved});
+  await h.boot();assert.equal(h.context.incompatibleSavedGame,false);assert.equal(h.calls.mask,1);assert.equal(h.calls.home,0);
+  assert.deepEqual(saved,before);assert.deepEqual(h.calls.persist,[]);assert.deepEqual(h.calls.failures,[]);
+});
+
+for(const metadata of [{mode:'shuffled'},{mode:'shuffled',seed:-1},{mode:'shuffled',seed:1.5},{mode:'shuffled',seed:1,extra:true},{mode:'unknown',seed:1}]) {
+  test(`startup preserves but does not resume malformed shuffle metadata ${JSON.stringify(metadata)}`,async()=>{
+    const game=configureStartingPosition(createGame(['Camille','Léa']),{mode:ORIGINAL_START_MODE});game.tokenStart=metadata;
+    const saved=newSession(game),before=structuredClone(saved),h=bootHarness({saved});await h.boot();
+    assert.equal(h.context.incompatibleSavedGame,true);assert.equal(h.calls.mask,0);assert.equal(h.calls.home,1);
+    assert.deepEqual(saved,before);assert.deepEqual(h.calls.persist,[]);assert.deepEqual(h.calls.failures,[]);
+  });
+}

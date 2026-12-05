@@ -15,6 +15,8 @@ export const SOUND_ASSETS = Object.freeze({
   defeat: new URL('../assets/audio/no-moves-left.mp3', import.meta.url).href,
 });
 
+const BASE_SOUND_KINDS = Object.keys(SOUND_ASSETS);
+
 const SETTINGS = {
   wheel: { interval: 90, travel: 12, gain: 0.12 },
   detent: { interval: 140, gain: 1, rate: 0.82 },
@@ -252,6 +254,7 @@ export function createSoundPlayer(options = {}) {
     }
   }
 
+
   function turn(travelDegrees = SETTINGS.wheel.travel) {
     if (!Number.isFinite(travelDegrees) || travelDegrees === 0) return;
     if (!enabled || !unlocked || context?.state !== 'running' || !buffers.has('wheel')) {
@@ -280,7 +283,7 @@ export function createSoundPlayer(options = {}) {
     get available() { return available; },
     get enabled() { return enabled; },
     get volume() { return volume; },
-    get ready() { return enabled && unlocked && context?.state === 'running' && buffers.size === Object.keys(SOUND_ASSETS).length; },
+    get ready() { return enabled && unlocked && context?.state === 'running' && BASE_SOUND_KINDS.every(kind => buffers.has(kind)); },
     unlock() { return activate(); },
     async confirmEnabled() {
       const warming = activate(true);

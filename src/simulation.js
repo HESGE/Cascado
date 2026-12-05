@@ -3,7 +3,7 @@ import { createGame, getView, rotate } from './engine.js';
 import { chooseAIMove, AI_LEVELS } from './ai.js';
 import { configurePlayers, isAIPlayer, playerSettings } from './players.js';
 import { newSession, acceptReveal, transmit } from './flow.js';
-import { GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS, WHEELS, baseGeometryVersion } from './geometry.js';
+import { GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS, WHEELS, baseGeometryVersion } from './geometry.js';
 import { tokenTotal } from './tokens.js';
 import { isValidStartingTokens } from './starting-tokens.js';
 import { isValidAIMemory, rememberAIPosition } from './ai-memory.js';
@@ -91,7 +91,7 @@ export function playSimulationTurn(session, { random = Math.random, keepEvents =
   if (!move || !Number.isFinite(move.localDelta) || Math.abs(move.localDelta) < 1e-9) {
     return { status: 'blocked', player, turn, move: null, reason: 'no-legal-move' };
   }
-  if (!rotate(game, move.wheel, move.localDelta * (player === 0 ? 1 : -1))) {
+  if (!rotate(game, move.wheel, move.localDelta * (player === 0 ? 1 : -1), { stopOnVerdict: !game.verdict })) {
     return { status: 'blocked', player, turn, move, reason: 'rejected-move' };
   }
   // Exactly the graphical game's end-turn and result-revelation boundary.
@@ -125,13 +125,20 @@ function settings({ count = 10, levels = ['normal', 'normal'], firstStarter = 0,
   if (!SUPPORTED_GEOMETRY_VERSIONS.includes(geometryVersion)) throw new TypeError('Version de géométrie incompatible.');
   if (!isValidGameSet({ gameSetId, geometryVersion })) throw new TypeError('Le set et la géométrie sont incompatibles.');
   if (tokenTotal(geometryVersion) !== tokenCount) throw new TypeError('Le nombre de pions et la géométrie sont incompatibles.');
-  if (startMode === undefined) startMode = gameSetId === 'miroir-50' ? MIROIR50_START_MODE : 'classic';
+  if (startMode === undefined) startMode = baseGeometryVersion(geometryVersion) === GEOMETRY_VERSION ? ORIGINAL_START_MODE
+    : gameSetId === 'miroir-50' ? MIROIR50_START_MODE : 'classic';
+  if (baseGeometryVersion(geometryVersion) === GEOMETRY_VERSION) {
+    if (!['classic', ORIGINAL_START_MODE].includes(startMode)) {
+      throw new TypeError('Le profil original utilise uniquement le départ des photographies.');
+    }
+    startMode = ORIGINAL_START_MODE;
+  }
   if (gameSetId === 'miroir-50' ? startMode !== MIROIR50_START_MODE
     : !['classic', 'varied', ORIGINAL_START_MODE].includes(startMode)) {
     throw new TypeError('Miroir 50 exige son lot fixe ; Référence accepte classic, varied ou original-v1.');
   }
-  if (startMode === ORIGINAL_START_MODE && baseGeometryVersion(geometryVersion) !== GEOMETRY_VERSION) {
-    throw new TypeError('Le départ original-v1 exige le profil ddc-v1.5.');
+  if (startMode === ORIGINAL_START_MODE && ![GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION].includes(baseGeometryVersion(geometryVersion))) {
+    throw new TypeError('Le départ original-v1 exige le profil original ou ddc-v1.5.');
   }
   if (!Number.isSafeInteger(seed)) throw new TypeError('La graine doit être un entier sûr.');
   if (!Number.isSafeInteger(maxTurns) || maxTurns < 1) throw new TypeError('La limite de tours doit être un entier positif.');

@@ -1,7 +1,7 @@
 /** Finger assistance uses only the displayed face's geometry, never token state. */
 import {
   LEGACY_GEOMETRY_VERSION, wheelsFor, gates, inputGates, OUTPUT_GATE,
-  normalizeAngle, physicalAngleFor, angularDistance,
+  normalizeAngle, physicalAngleFor, angularDistance, localNotchOffsets,
 } from './geometry.js';
 import { mouthInterval, openingAngleBounds } from './openings.js';
 
@@ -15,10 +15,10 @@ function lift(angle, near) {
   return angle + Math.round((near - angle) / 360) * 360;
 }
 
-function target(faceIndex, version, wheelId, notch, gate, bounds, kind, portIds) {
+function target(faceIndex, version, wheelId, offset, gate, bounds, kind, portIds) {
   // The fixed passage axis is the seat, even when the companion is off-centre.
   // A passable stationary mouth always overlaps a moving mouth centred here.
-  const angle = physicalAngleFor(faceIndex, wheelId, notch, gate, version);
+  const angle = physicalAngleFor(faceIndex, wheelId, 0, gate - offset, version);
   const sign = faceIndex === 0 ? 1 : -1;
   const offsets = bounds.map(bound => sign * bound).sort((a, b) => a - b);
   return { angle, start: angle + offsets[0], end: angle + offsets[1], kind, portIds };
@@ -83,12 +83,11 @@ export function rotationGuideStops(view, wheelId) {
   if (!Array.isArray(view.angles) || view.angles.length !== wheels.length || !view.angles.every(Number.isFinite)) {
     throw new TypeError('Angles de roues invalides.');
   }
-  const sign = faceIndex === 0 ? 1 : -1;
-  const moving = wheels[wheelId - 1];
+  const movingOffsets = localNotchOffsets(view,wheelId);
   const targets = [];
   const add = (gate, bounds, kind, portIds) => {
-    for (let notch = 0; notch < moving.notches; notch++) {
-      targets.push(target(faceIndex, version, wheelId, notch, gate, bounds, kind, portIds));
+    for (const offset of movingOffsets) {
+      targets.push(target(faceIndex, version, wheelId, offset, gate, bounds, kind, portIds));
     }
   };
   for (const gate of gates(faceIndex)) {
@@ -97,12 +96,11 @@ export function rotationGuideStops(view, wheelId) {
     const ownGate = sourceMoves ? gate.sourceAngle : gate.targetAngle;
     const companionId = sourceMoves ? gate.to : gate.from;
     const companionGate = sourceMoves ? gate.targetAngle : gate.sourceAngle;
-    const companion = wheels[companionId - 1];
     const sourceId = `${gate.from}-${gate.to}-source`;
     const receiverId = `${gate.from}-${gate.to}-receiver`;
     let paired = false;
-    for (let notch = 0; notch < companion.notches; notch++) {
-      const angle = view.angles[companionId - 1] + sign * notch * 360 / companion.notches;
+    for (const offset of localNotchOffsets(view,companionId)) {
+      const angle = view.angles[companionId - 1] + offset;
       const fixed = mouthInterval(companionId, angle, companionGate, true);
       const bounds = fixed && openingAngleBounds(wheelId, fixed);
       if (!bounds) continue;

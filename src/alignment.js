@@ -1,15 +1,13 @@
 /** Alignment help reads only the authorised local projection, never game state. */
 import {
   LEGACY_GEOMETRY_VERSION, inputGates, OUTPUT_GATE, WHEELS,
-  angularDistance, gates, normalizeAngle,
+  angularDistance, gates, normalizeAngle, localNotchOffset,
 } from './geometry.js';
 import { passableMouthInterval, openingOverlap } from './openings.js';
 import { queueLanes } from './tokens.js';
 
 function localNotchAngle(view, wheelId, notch) {
-  const wheel = WHEELS[wheelId - 1];
-  const direction = view.faceIndex === 1 ? -1 : 1;
-  return normalizeAngle(Number(view.angles[wheelId - 1]) + direction * notch * 360 / wheel.notches);
+  return normalizeAngle(Number(view.angles[wheelId - 1]) + localNotchOffset(view,wheelId,notch));
 }
 
 function alignedNotch(view, wheelId, angle, occupied) {

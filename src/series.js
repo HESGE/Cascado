@@ -10,6 +10,8 @@ const VERSION = 1;
 const MAX_GAMES = 1000;
 const counter = value => Number.isSafeInteger(value) && value >= 0;
 const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(value);
+const validStarterDraws = (draws, target, firstStarter) => draws === undefined ||
+  (typeof draws === 'string' && draws.length === target && /^[01]+$/.test(draws) && Number(draws[0]) === firstStarter);
 
 /** Form input accepts a whole decimal count, never an exponent or a fraction. */
 export function parseSeriesCount(value) {
@@ -20,13 +22,15 @@ export function parseSeriesCount(value) {
   return Number.isInteger(value) && value >= 1 && value <= MAX_GAMES ? value : null;
 }
 
-export function createSeries(target, { id, firstStarter = 0 } = {}) {
+export function createSeries(target, { id, firstStarter = 0, starterDraws } = {}) {
   const count = parseSeriesCount(target);
   if (count === null || !validId(id) || ![0, 1].includes(firstStarter)) {
     throw new TypeError('Une série exige un identifiant, 1 à 1 000 parties et un premier joueur 0 ou 1.');
   }
+  if (!validStarterDraws(starterDraws, count, firstStarter)) throw new TypeError('Les tirages de la série sont incompatibles.');
   return {
     version: VERSION, id, target: count, firstStarter,
+    ...(starterDraws === undefined ? {} : { starterDraws }),
     completed: 0, wins: [0, 0], draws: 0, totalTurns: 0,
     round: 1, lastGameId: null,
   };
@@ -44,6 +48,7 @@ export function seriesOf(game) {
   const value = game.series;
   if (!value || value.version !== VERSION || !validId(value.id) ||
       parseSeriesCount(value.target) !== value.target || ![0, 1].includes(value.firstStarter) ||
+      !validStarterDraws(value.starterDraws, value.target, value.firstStarter) ||
       !counter(value.completed) || value.completed > value.target ||
       !Array.isArray(value.wins) || value.wins.length !== 2 || !value.wins.every(counter) ||
       !counter(value.draws) || value.wins[0] + value.wins[1] + value.draws !== value.completed ||
@@ -54,6 +59,7 @@ export function seriesOf(game) {
         value.lastGameId !== seriesGameId(value, value.completed))) return null;
   return {
     version: VERSION, id: value.id, target: value.target, firstStarter: value.firstStarter,
+    ...(value.starterDraws === undefined ? {} : { starterDraws: value.starterDraws }),
     completed: value.completed, wins: [...value.wins], draws: value.draws,
     totalTurns: value.totalTurns, round: value.round, lastGameId: value.lastGameId,
   };
@@ -89,7 +95,8 @@ export function createNextSeriesGame(game) {
   const gameSetId = game.gameSetId ?? gameSetIdForGeometry(game.geometryVersion);
   const starterOffset = gameSetId === 'miroir-50'
     ? miroir50ScheduleEntry(game.startConfig.seed, series.round).starterOffset : series.completed % 2;
-  const starter = series.firstStarter ^ starterOffset;
+  const starter = series.starterDraws === undefined
+    ? series.firstStarter ^ starterOffset : Number(series.starterDraws[series.round - 1]);
   const next = configurePlayers(createGame(game.players.map(player => player.name), starter, game.geometryVersion), game.players);
   next.starter = starter;
   if(game.simulationMode === 'headless') next.simulationMode = 'headless';

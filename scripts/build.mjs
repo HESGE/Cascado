@@ -1,5 +1,7 @@
 import { cp, mkdir, rm, readFile, writeFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+import { assertPublicPackage } from './public-safety.mjs';
+await assertPublicPackage();
 await rm('dist', { recursive:true, force:true });
 await mkdir('dist', { recursive:true });
 for (const file of ['index.html','src','icons','assets','sw.js','manifest.webmanifest']) {

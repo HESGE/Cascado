@@ -17,9 +17,21 @@ const base=process.env.DDC_BROWSER_TEST_URL||'http://127.0.0.1:4173';
 await mkdir('output/recette',{recursive:true});
 const report=[];
 
+const forceStarter = (context, starter) => context.addInitScript(seat => {
+  const getRandomValues = crypto.getRandomValues.bind(crypto);
+  crypto.getRandomValues = array => {
+    if(array instanceof Uint8Array && array.length === 1) {
+      array[0] = seat;
+      return array;
+    }
+    return getRandomValues(array);
+  };
+}, starter);
+
 for(const type of [chromium,webkit]){
   const browser=await type.launch({headless:true});
   const context=await browser.newContext({viewport:{width:360,height:640},isMobile:true,hasTouch:true});
+  await forceStarter(context,0);
   const page=await context.newPage();
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   const saved=()=>page.evaluate(async()=>(await import('./src/storage.js')).loadGame());
@@ -302,6 +314,7 @@ for(const type of [chromium,webkit]){
     // Separate browser contexts keep the human duel above and its storage intact.
     for(const {duel,human} of [{duel:false,human:0},{duel:false,human:1},{duel:true,human:null}]){
       const aiContext=await browser.newContext({viewport:{width:360,height:640},isMobile:true,hasTouch:true});
+      await forceStarter(aiContext,duel?0:1-human);
       const aiPage=await aiContext.newPage();
       aiPage.on('pageerror',error=>errors.push(error.message));
       const aiSaved=()=>aiPage.evaluate(async()=>(await import('./src/storage.js')).loadGame());
@@ -323,7 +336,6 @@ for(const type of [chromium,webkit]){
         assert.equal(await aiPage.locator('[name="level2"]').isDisabled(),!duel&&human===1);
         assert.deepEqual(await aiPage.locator('[name="level2"] option').allTextContents(),['Facile','Normal','Difficile']);
         for(const seat of [0,1])if(duel||seat!==human)await aiPage.locator(`[name="level${seat+1}"]`).selectOption(duel?(seat===0?'easy':'normal'):'hard');
-        await aiPage.locator('[name="starter"]').selectOption(String(duel?0:1-human));
         await aiPage.getByRole('button',{name:'Commencer la partie',exact:true}).click();
         if(duel){
           await aiPage.locator('.play.is-ai-play').waitFor();

@@ -8,7 +8,8 @@ import { configurePlayers } from '../src/players.js';
 import { newSession, transmit, acceptReveal } from '../src/flow.js';
 import { createSeries, seriesGameId, recordSeriesResult } from '../src/series.js';
 import { OUTPUT_GATE, physicalAngleFor, GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION, baseGeometryVersion,
-  MIRROR_GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS } from '../src/geometry.js';
+  MIRROR_GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS, REFERENCE_GEOMETRY_VERSION,
+  ORIGINAL_PHOTO_START_ANGLES } from '../src/geometry.js';
 import { tokenTotal, tokenSeries, tokenNumber } from '../src/tokens.js';
 import { configureStartingPosition, configureGameSet, startingAnglesFor, ORIGINAL_START_MODE,
   MIROIR50_START_MODE, miroir50ScheduleEntry } from '../src/starting-position.js';
@@ -96,7 +97,7 @@ for (const startMode of ['classic', ORIGINAL_START_MODE]) for (const starter of 
       const player = expected.game.active;
       const view = getView(expected.game, player);
       const move = chooseAIMove(view, expected.game.players[player].level, { random: comparisonRandom });
-      rotate(expected.game, move.wheel, move.localDelta * (player === 0 ? 1 : -1));
+      rotate(expected.game, move.wheel, move.localDelta * (player === 0 ? 1 : -1), { stopOnVerdict: !expected.game.verdict });
       transmit(expected);
       acceptReveal(expected);
       if (expected.phase === 'revealed-result') recordSeriesResult(expected);
@@ -185,7 +186,8 @@ test('turn limits leave an explicitly unfinished match without inventing an outc
   assert.deepEqual(report.wins, [0, 0]);
   assert.equal(report.draws, 0);
   assert.deepEqual(report.results, []);
-  assert.deepEqual(report.unfinished, { round: 1, starter: 0, turns: 1, reason: 'turn-limit' });
+  assert.deepEqual(report.unfinished, { round: 1, starter: 0, turns: 1, reason: 'turn-limit',
+    startingAngles: [...ORIGINAL_PHOTO_START_ANGLES] });
 });
 
 test('fresh Expert simulations retain both levels and the real bounded-turn reporting', async () => {
@@ -196,7 +198,8 @@ test('fresh Expert simulations retain both levels and the real bounded-turn repo
   assert.equal(report.completed, 0);
   assert.equal(report.draws, 0);
   assert.deepEqual(report.results, []);
-  assert.deepEqual(report.unfinished, { round: 1, starter: 1, turns: 1, reason: 'turn-limit' });
+  assert.deepEqual(report.unfinished, { round: 1, starter: 1, turns: 1, reason: 'turn-limit',
+    startingAngles: [...ORIGINAL_PHOTO_START_ANGLES] });
 });
 
 test('cancellation before and during a match never credits it, and host yields remain controllable', async () => {
@@ -244,15 +247,16 @@ test('configuration and callback validation rejects invalid work before starting
   for (const name of ['onProgress', 'shouldStop', 'yieldControl']) await assert.rejects(runSimulation({}, { [name]: true }), TypeError);
 });
 
-test('classic simulation remains the default with the original neutral pose', async () => {
+test('the photographic original is the default and the classic alias retains its fixed pose', async () => {
   const config = { count: 2, levels: ['easy', 'normal'], seed: 42 };
   const implicit = await runSimulation(config);
   const explicit = await runSimulation({ ...config, startMode: 'classic' });
   assert.deepEqual(implicit, explicit);
-  assert.equal(implicit.startMode, 'classic');
+  assert.equal(implicit.startMode, ORIGINAL_START_MODE);
   assert.equal(implicit.positionCount, 1);
-  assert.ok(implicit.results.every(result => !Object.hasOwn(result, 'startingAngles') && !Object.hasOwn(result, 'pair')));
-  assert.deepEqual(session().game.angles, [0, 0, 0, 0, 0]);
+  assert.ok(implicit.results.every(result => !Object.hasOwn(result, 'pair')
+    && JSON.stringify(result.startingAngles) === JSON.stringify(ORIGINAL_PHOTO_START_ANGLES)));
+  assert.deepEqual(session().game.angles, [...ORIGINAL_PHOTO_START_ANGLES]);
 });
 
 test('original-v1 simulations complete real games from one fixed pose with both starters', async () => {
@@ -267,23 +271,24 @@ test('original-v1 simulations complete real games from one fixed pose with both 
   assert.equal(report.status, 'completed');
   assert.equal(report.completed, 2);
   assert.equal(report.startMode, 'original-v1');
-  assert.equal(report.geometryVersion, 'ddc-v1.5');
+  assert.equal(report.geometryVersion, GEOMETRY_VERSION);
   assert.equal(report.positionCount, 1);
   assert.deepEqual(report.results.map(result => result.starter), [0, 1]);
   assert.equal(report.wins[0] + report.wins[1] + report.draws, 2);
   for (const result of report.results) {
-    assert.deepEqual(result.startingAngles, [348, 22, 116, 8, 31]);
+    assert.deepEqual(result.startingAngles, [...ORIGINAL_PHOTO_START_ANGLES]);
     assert.equal(Object.hasOwn(result, 'pair'), false);
     assert.ok(result.turns > 1);
     assert.ok(['complete', 'order', 'draw'].includes(result.reason));
   }
-  assert.ok(seen.every(progress => JSON.stringify(progress.current.startingAngles) === '[348,22,116,8,31]'));
+  assert.ok(seen.every(progress => JSON.stringify(progress.current.startingAngles) === JSON.stringify(ORIGINAL_PHOTO_START_ANGLES)));
   report.results[0].startingAngles[0] = -1;
-  assert.deepEqual(report.results[1].startingAngles, [348, 22, 116, 8, 31]);
+  assert.deepEqual(report.results[1].startingAngles, [...ORIGINAL_PHOTO_START_ANGLES]);
 });
 
 test('original-v1 simulations reject incompatible profiles before callbacks or work', async () => {
-  for (const geometryVersion of SUPPORTED_GEOMETRY_VERSIONS.filter(version => baseGeometryVersion(version) !== GEOMETRY_VERSION)) {
+  for (const geometryVersion of SUPPORTED_GEOMETRY_VERSIONS.filter(version =>
+    ![GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION].includes(baseGeometryVersion(version)))) {
     let started = false;
     await assert.rejects(runSimulation({ startMode: ORIGINAL_START_MODE, geometryVersion }, {
       onProgress() { started = true; },
@@ -293,7 +298,8 @@ test('original-v1 simulations reject incompatible profiles before callbacks or w
 });
 
 test('varied simulations reproduce seeded starting pairs and isolate progress/result arrays', async () => {
-  const config = { count: 4, levels: ['easy', 'normal'], firstStarter: 1, seed: 42, startMode: 'varied' };
+  const config = { count: 4, levels: ['easy', 'normal'], firstStarter: 1, seed: 42, startMode: 'varied',
+    geometryVersion: REFERENCE_GEOMETRY_VERSION };
   const seen = [];
   const report = await runSimulation(config, {
     onProgress(progress) {
@@ -310,19 +316,19 @@ test('varied simulations reproduce seeded starting pairs and isolate progress/re
   assert.equal(report.positionCount, 2);
   assert.deepEqual(report.results.map(result => result.starter), [1, 0, 1, 0]);
   assert.deepEqual(report.results.map(result => result.pair), [1, 1, 2, 2]);
-  for (const result of report.results) assert.deepEqual(result.startingAngles, startingAnglesFor(42, result.number));
+  for (const result of report.results) assert.deepEqual(result.startingAngles, startingAnglesFor(42, result.number, REFERENCE_GEOMETRY_VERSION));
   assert.notDeepEqual(report.results[0].startingAngles, report.results[2].startingAngles);
   assert.notEqual(report.results[0].startingAngles, report.results[1].startingAngles);
   assert.ok(seen.every(progress => progress.current.pair === Math.ceil(progress.current.round / 2) &&
-    JSON.stringify(progress.current.startingAngles) === JSON.stringify(startingAnglesFor(42, progress.current.round))));
-  assert.equal(report.geometryVersion, GEOMETRY_VERSION);
+    JSON.stringify(progress.current.startingAngles) === JSON.stringify(startingAnglesFor(42, progress.current.round, REFERENCE_GEOMETRY_VERSION))));
+  assert.equal(report.geometryVersion, REFERENCE_GEOMETRY_VERSION);
   const secondPose = [...report.results[1].startingAngles];
   report.results[0].startingAngles[0] = -1;
   assert.deepEqual(report.results[1].startingAngles, secondPose);
 });
 
 test('worker validation checks starting provenance without resetting a live position', () => {
-  const state = session();
+  const state = session(0, ['easy', 'normal'], REFERENCE_GEOMETRY_VERSION);
   configureStartingPosition(state.game, { mode: 'varied', seed: 42 }, 1);
   state.game.angles = [1, 2, 3, 4, 5];
   const before = structuredClone(state);
@@ -352,7 +358,8 @@ test('the CLI provides deterministic complete JSON without graphical dependencie
   assert.equal(report.seed, 42);
   assert.deepEqual(report.levels, ['easy', 'normal']);
   assert.equal(report.status, 'completed');
-  assert.equal(report.startMode, 'classic');
+  assert.equal(report.startMode, ORIGINAL_START_MODE);
+  assert.equal(report.geometryVersion, GEOMETRY_VERSION);
   assert.equal(result.stderr, '');
 });
 
@@ -384,16 +391,12 @@ test('the CLI advertises Expert and preserves it on both seats without inventing
   assert.match(command(['--help']).stdout, /easy, normal, hard ou expert/);
 });
 
-test('CLI varied starts report each paired position and preserve reproducibility', () => {
+test('CLI rejects varied starts for the sole original default profile', () => {
   const args = ['--games', '2', '--ai1', 'easy', '--ai2', 'normal', '--seed', '42', '--starts', 'varied', '--json'];
   const first = command(args);
-  assert.equal(first.status, 0, first.stderr);
-  assert.equal(first.stdout, command(args).stdout);
-  const report = JSON.parse(first.stdout);
-  assert.equal(report.startMode, 'varied');
-  assert.equal(report.positionCount, 1);
-  assert.deepEqual(report.results.map(result => result.pair), [1, 1]);
-  assert.deepEqual(report.results[1].startingAngles, startingAnglesFor(42, 2, GEOMETRY_VERSION));
+  assert.equal(first.status, 2);
+  assert.equal(first.stdout, '');
+  assert.match(first.stderr, /photograph/);
 });
 
 test('CLI original alias and canonical original-v1 produce identical explicit pose metadata', () => {
@@ -408,8 +411,8 @@ test('CLI original alias and canonical original-v1 produce identical explicit po
   assert.equal(report.positionCount, 1);
   assert.deepEqual(report.results.map(result => result.starter), [0, 1]);
   assert.deepEqual(report.results.map(result => result.startingAngles),
-    [[348, 22, 116, 8, 31], [348, 22, 116, 8, 31]]);
-  assert.match(command(['--help']).stdout, /reconstitué estimé/);
+    [[...ORIGINAL_PHOTO_START_ANGLES], [...ORIGINAL_PHOTO_START_ANGLES]]);
+  assert.match(command(['--help']).stdout, /original/);
 });
 
 test('headless snapshots and fresh simulations preserve supported legacy geometry without upgrading it', async () => {

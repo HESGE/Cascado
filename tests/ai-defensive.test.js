@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { chooseAIMove } from '../src/ai.js';
 import { createGame, getView, rotate, endTurn, allowedWheels } from '../src/engine.js';
 import { getGameSet } from '../src/game-sets.js';
-import { OUTPUT_GATE, physicalAngleFor, normalizeAngle, wheelsFor } from '../src/geometry.js';
+import { OUTPUT_GATE, physicalAngleFor, normalizeAngle, wheelsFor, REFERENCE_FIVE_GEOMETRY_VERSION } from '../src/geometry.js';
+
+const historicalFiveVersion = set => set === 'reference' ? REFERENCE_FIVE_GEOMETRY_VERSION : getGameSet(set, 5).geometryVersion;
 
 function freeze(value) {
   if (value && typeof value === 'object') {
@@ -14,7 +16,7 @@ function freeze(value) {
 }
 
 function ownGame(owner = 0, set = 'reference') {
-  const game = createGame(['A', 'B'], owner, getGameSet(set, 5).geometryVersion);
+  const game = createGame(['A', 'B'], owner, historicalFiveVersion(set));
   game.faces[1 - owner].queue = [];
   return game;
 }
@@ -154,7 +156,7 @@ const unchanged = [
 ];
 test('shuffled five-pion decisions retain their frozen pre-defensive actions', () => {
   for (const [set, owner, level, delta] of unchanged) {
-    const game = createGame(['A', 'B'], owner, getGameSet(set, 5).geometryVersion);
+    const game = createGame(['A', 'B'], owner, historicalFiveVersion(set));
     game.angles = [218.5, 149, 54, 317, 205];
     game.tokenStart = { mode: 'shuffled', seed: 1 };
     game.faces[owner].queue = [3, 1, 5, 4, 2];

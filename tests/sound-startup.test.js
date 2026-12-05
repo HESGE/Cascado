@@ -21,7 +21,8 @@ function between(start, end) {
 // listeners, together with the real sound player. Only browser surfaces, clock,
 // audio hardware and clip transport are replaced. No browser injection or
 // runtime test hook is used.
-const startup = between('function renderHome()', '\nfunction ensureStatisticsIdentity(')
+const startup = between('const originalFormatLabel =', '\nconst setCaption')
+  + between('function renderHome()', '\nfunction ensureStatisticsIdentity(')
   + between('function soundIcon()', '\nfunction renderPlay(')
   + between('function stopMotion(', '\nfunction cancelAITurn(')
   + between('function interrupt()', "\ndocument.addEventListener('pointerdown'")
@@ -71,7 +72,7 @@ function harness(options = {}) {
       }
       const status = value.match(/<p\b[^>]*id="sound-test-status"[^>]*>([\s\S]*?)<\/p>/);
       if (status) nodes.set('#sound-test-status', { textContent: status[1] });
-      for (const match of value.matchAll(/<input\b[^>]*name="([^"]+)"/g)) {
+      for (const match of value.matchAll(/<(?:input|select)\b[^>]*name="([^"]+)"/g)) {
         nodes.set(`[name="${match[1]}"]`, node());
       }
     },
@@ -127,7 +128,7 @@ function harness(options = {}) {
     GAME_SETS, ORIGINAL_START_MODE, gameSetPreference: 'reference', gameStartPreference: ORIGINAL_START_MODE,
     TOKEN_ORDERS, tokenOrderPreference: 'ordered', tokenCountPreference: 10,
     escape: value => String(value),
-    mode: options.mode ?? 'home', session: options.session ?? null,
+    mode: options.mode ?? 'home', session: options.session ?? null, incompatibleSavedGame:options.incompatibleSavedGame ?? false,
     soundTestRequest: 0, soundTestTimer: null, soundTestCancel: null,
     updateAvailable: false, brand: '<div>CASCADO</div>',
     selected: null, surfacePress: null, contacts: new Set(), keys: new Set(), blockers: new Set(),

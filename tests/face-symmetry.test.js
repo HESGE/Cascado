@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, allowedWheels, rotate, endTurn, adjudicateExitBatch } from '../src/engine.js';
-import { GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION,
+import { REFERENCE_GEOMETRY_VERSION as GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION,
   SUPPORTED_GEOMETRY_VERSIONS, wheelsFor, BOARD, inputGates,
   normalizeAngle, angularDistance, slotPosition, notchAngle, physicalAngleFor, gates } from '../src/geometry.js';
 

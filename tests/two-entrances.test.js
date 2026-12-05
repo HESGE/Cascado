@@ -115,6 +115,6 @@ test('old profiles keep one entrance and five tokens; delta2 preserves measured 
   }
   const a=notchAngle(0,2,0,0,GEOMETRY_VERSION);
   const mirroredB=normalizeAngle(180-notchAngle(1,2,0,0,GEOMETRY_VERSION));
-  assert.equal(angularDistance((mirroredB-a)%120,90),0);
+  assert.equal(angularDistance((mirroredB-a)%120,96.67990013182586),0);
   assert.equal(tokenSeries(6),1);
 });

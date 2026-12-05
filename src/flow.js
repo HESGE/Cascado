@@ -55,6 +55,6 @@ export function hasOpponentFall(batches, viewerFaceIndex) {
     const fromWheel = isWheel(transfer.from);
     const toWheel = isWheel(transfer.to);
     return (transfer.from?.queue === true && toWheel)
-      || (fromWheel && (toWheel || transfer.to?.exited === true));
+      || (fromWheel && (toWheel && transfer.from.wheel !== transfer.to.wheel || transfer.to?.exited === true));
   }));
 }

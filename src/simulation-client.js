@@ -15,6 +15,7 @@ function validProgress(value, before, maxTurns) {
       session.game.statsId !== before.game.statsId ||
       session.game.series?.id !== before.game.series?.id ||
       session.game.series?.round !== before.game.series?.round ||
+      session.game.series?.starterDraws !== before.game.series?.starterDraws ||
       session.game.starter !== before.game.starter ||
       session.game.simulationMode !== before.game.simulationMode ||
       JSON.stringify(session.game.startConfig) !== JSON.stringify(before.game.startConfig) ||

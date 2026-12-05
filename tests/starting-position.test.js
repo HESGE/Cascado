@@ -1,13 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, rotate } from '../src/engine.js';
-import { GEOMETRY_VERSION, MIRROR_GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION,
-  SUPPORTED_GEOMETRY_VERSIONS, WHEELS, wheelsFor, inputGates, normalizeAngle, notchAngle, baseGeometryVersion } from '../src/geometry.js';
+import { createGame as createVersionedGame, rotate } from '../src/engine.js';
+import { GEOMETRY_VERSION as PHOTO_GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION as GEOMETRY_VERSION,
+  MIRROR_GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION,
+  SUPPORTED_GEOMETRY_VERSIONS as ALL_GEOMETRY_VERSIONS, WHEELS, wheelsFor, inputGates, normalizeAngle, notchAngle, baseGeometryVersion } from '../src/geometry.js';
 import { passableMouthInterval } from '../src/openings.js';
 import { tokenTotal } from '../src/tokens.js';
-import { configureStartingPosition, startingAnglesFor, normalizeStartConfig,
+import { configureStartingPosition, startingAnglesFor as versionedStartingAnglesFor, normalizeStartConfig,
   validateStartConfig, parseStartingSeed, isValidStartingPosition,
-  ORIGINAL_START_MODE, ORIGINAL_START_ANGLES } from '../src/starting-position.js';
+  ORIGINAL_START_MODE, REFERENCE_START_ANGLES as ORIGINAL_START_ANGLES } from '../src/starting-position.js';
+
+// Preserve the archived starting-position protocols explicitly. The current,
+// fixed photographic profile is covered separately by original-profile.test.js.
+const SUPPORTED_GEOMETRY_VERSIONS = ALL_GEOMETRY_VERSIONS.filter(version => baseGeometryVersion(version) !== PHOTO_GEOMETRY_VERSION);
+const createGame = (players, starter, version = GEOMETRY_VERSION) => createVersionedGame(players, starter, version);
+const startingAnglesFor = (seed, round, version = GEOMETRY_VERSION) => versionedStartingAnglesFor(seed, round, version);
 
 test('starting phases have a stable version-1 sequence, including the uint32 endpoints', () => {
   assert.deepEqual(startingAnglesFor(0, 1, LEGACY_GEOMETRY_VERSION), [93.9, 327.8, 89.4, 135.9, 300.3]);

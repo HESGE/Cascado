@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createGame, getView, rotate, allowedWheels } from '../src/engine.js';
 import { configurePlayers } from '../src/players.js';
 import { getGameSet } from '../src/game-sets.js';
-import { REFERENCE_FIVE_GEOMETRY_VERSION, MIRROR_FIVE_GEOMETRY_VERSION,
+import { ORIGINAL_FIVE_GEOMETRY_VERSION, MIRROR_FIVE_GEOMETRY_VERSION,
   GEOMETRY_VERSION, MIRROR_GEOMETRY_VERSION, INPUT_GATE, OUTPUT_GATE,
   physicalAngleFor, inputGates, boardHeightFor } from '../src/geometry.js';
 import { tokenTotal, seriesCount } from '../src/tokens.js';
@@ -45,7 +45,7 @@ for (const setId of ['reference', 'miroir-50']) {
   for (const mode of ['ordered', 'shuffled']) {
     test(`${setId}, five ${mode}: matching five-token queues produce one inlet and one collection slope`, () => {
       const game = fresh(setId, 0, mode);
-      assert.equal(game.geometryVersion, setId === 'reference' ? REFERENCE_FIVE_GEOMETRY_VERSION : MIRROR_FIVE_GEOMETRY_VERSION);
+      assert.equal(game.geometryVersion, setId === 'reference' ? ORIGINAL_FIVE_GEOMETRY_VERSION : MIRROR_FIVE_GEOMETRY_VERSION);
       assert.equal(tokenTotal(game.geometryVersion), 5);
       assert.equal(seriesCount(game.geometryVersion), 1);
       assert.deepEqual(inputGates(game.geometryVersion), [INPUT_GATE]);

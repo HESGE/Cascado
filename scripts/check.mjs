@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
+import { assertPublicPackage } from './public-safety.mjs';
+await assertPublicPackage();
 const files = (await readdir('src')).filter(name => name.endsWith('.js')).map(name => `src/${name}`);
 files.push('sw.js');
 for (const file of files) {

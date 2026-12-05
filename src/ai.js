@@ -1,10 +1,10 @@
 /** Local opponents. Their entire information boundary is the active getView projection. */
-import { createGame, rotate, endTurn, getView, allowedWheels, ONE_PIECE_MODE } from './engine.js';
+import { createGame, rotate, endTurn, getView, allowedWheels } from './engine.js';
 import { aiPositionKey, aiStagnation, defensiveMode, rememberedOptions } from './ai-memory.js';
 import {
   WHEELS, OUTPUT_GATE, gates, inputGates, normalizeAngle, physicalAngleFor,
   notchAngle, angularDistance, SUPPORTED_GEOMETRY_VERSIONS, GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION,
-  MIRROR_GEOMETRY_VERSION, MIRROR_FIVE_GEOMETRY_VERSION,
+  MIRROR_GEOMETRY_VERSION, MIRROR_FIVE_GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION, baseGeometryVersion,
 } from './geometry.js';
 import { tokenSeries, tokenNumber, tokenTotal, queueLanes, nextBySeries } from './tokens.js';
 import { passableMouthInterval } from './openings.js';
@@ -20,7 +20,6 @@ const FACE_GATES = [gates(0), gates(1)];
 const WHEEL_IDS = WHEELS.map(({ id }) => id);
 const PROGRESS = [0, 1, 2, 3, 3, 4, 5];
 const EPSILON = 1e-6;
-const GUST_COST = 600;
 const SHUFFLED_PARKING_COST = Object.freeze([400, 0, 0, 0, 3000]);
 const CONFIG = {
   easy: { depth: 1, beam: 1 },
@@ -34,11 +33,14 @@ const CONFIG = {
 // intervening shared rotations can invalidate distant own-board preparation.
 const MIRROR_EXPERT_CONFIG = Object.freeze({ depth: 3, beam: 6 });
 
-export function gustWheelForAI(view) {
-  const wheel = view?.gust?.blockedWheel;
-  return view?.gameMode === ONE_PIECE_MODE && view.engaged == null && view.gust?.remaining === 1
-    && WHEEL_IDS.includes(wheel) && wheel === view.lastWheel ? wheel : null;
-}
+// All original-game levels share their information, candidate generator and
+// evaluation. Only the bounded planning budget and easy's small errors differ.
+const ORIGINAL_BUDGETS = Object.freeze({
+  easy: Object.freeze({ roots: 1, replies: 0 }),
+  normal: Object.freeze({ roots: 2, replies: 3 }),
+  hard: Object.freeze({ roots: 3, replies: 3 }),
+  expert: Object.freeze({ roots: 4, replies: 3 }),
+});
 
 function virtualGame(view) {
   const geometryVersion = view.geometryVersion ?? LEGACY_GEOMETRY_VERSION;
@@ -147,6 +149,13 @@ function score(state, anticipate = false) {
   return value;
 }
 
+function openingPosition(state, owner) {
+  const face = state.faces[owner];
+  return !state.shuffledStart
+    && face.exited.length === 0 && face.queue.length >= tokenTotal(state.geometryVersion) - 2
+    && face.slots.slice(2).every(slots => slots.every(token => token === null));
+}
+
 function candidates(state, legal, anticipate = false) {
   const faceIndex = state.active;
   const face = state.faces[faceIndex];
@@ -187,7 +196,8 @@ function candidates(state, legal, anticipate = false) {
   const prepareBlocked = anticipate && state.engaged === null && state.lastWheel !== null
     && nextBySeries(face, state.geometryVersion).some((next, lane) => next <= 5
       && transferPreparation(state, faceIndex, lane * 5 + next, legal).blocked > 0);
-  if (!targets.length || prepareBlocked) {
+  const prepareOpening = anticipate && state.openingSearch && openingPosition(state, faceIndex);
+  if (!targets.length || prepareBlocked || prepareOpening) {
     for (const gate of FACE_GATES[faceIndex]) {
       for (let notch = 0; notch < face.slots[gate.to - 1].length; notch++) {
         if (face.slots[gate.to - 1][notch] === null) add(gate.to, notch, gate.targetAngle);
@@ -206,25 +216,15 @@ function compareRankedMoves(a, b) {
     || Math.round(a.delta / EPSILON) - Math.round(b.delta / EPSILON);
 }
 
-function rankedMoves(state, legal, anticipate = false, relay = false, gustWheel = null) {
+function rankedMoves(state, legal, anticipate = false, relay = false) {
   const simulate = move => {
     const after = copyPosition(state);
-    // The projection authorises this extra root only. Its virtual gesture
-    // bypasses the lock; the live game spends the charge on accepted motion.
-    if (move.wheel === gustWheel) after.engaged = move.wheel;
     const accepted = rotate(after, move.wheel, move.delta, { stopOnVerdict: anticipate });
     const value = accepted ? score(after, anticipate) : -Infinity;
-    const cost = move.wheel === gustWheel && Math.abs(value) < 1e9 ? GUST_COST : 0;
-    return { ...move, after, value: value - cost };
+    return { ...move, after, value };
   };
   const ranked = candidates(state, legal, anticipate).map(simulate)
     .filter(move => Math.abs(move.delta) >= 0.5 || ownTransfers(move.after, state.active).length);
-  if (gustWheel !== null && !legal.includes(gustWheel)) {
-    // Save the single charge for a safe rotation that moves at least one pawn.
-    const gustMoves = candidates(state, [gustWheel], anticipate).map(simulate)
-      .filter(move => move.value > -1e9 && ownTransfers(move.after, state.active).length);
-    ranked.push(...gustMoves);
-  }
   ranked.sort(compareRankedMoves);
   if (ranked.length) return relay ? relayFinishes(state, ranked, simulate) : ranked;
   return [simulate({ wheel: legal[0], delta: 6 })];
@@ -266,8 +266,11 @@ function relayFinishes(state, ranked, simulate) {
     const beforeCount = ownTransfers(prefix.after, owner).length;
     const extensions = candidates(prefix.after, [wheel])
       .filter(move => Math.sign(move.delta) === Math.sign(prefix.delta))
-      .map(move => ({ wheel, delta: prefix.delta + move.delta }))
-      .filter(move => Math.abs(move.delta) <= 360 && !ranked.some(existing =>
+      .map(move => {
+        const delta = prefix.delta + move.delta;
+        return { wheel, delta: Math.abs(Math.abs(delta) - 360) <= EPSILON ? Math.sign(delta) * 360 : delta };
+      })
+      .filter(move => Math.abs(move.delta) <= 360 + EPSILON && !ranked.some(existing =>
         existing.wheel === wheel && Math.abs(existing.delta - move.delta) < EPSILON))
       .sort((a, b) => Math.abs(a.delta) - Math.abs(b.delta));
     for (const extension of extensions.slice(0, 2)) {
@@ -327,6 +330,155 @@ function entranceReleaseMoves(state, safeMoves) {
   }
   const releases = safeMoves.filter(move => move.after.faces[state.active].slots[0][0] !== token);
   return releases.length ? releases : safeMoves;
+}
+
+/** Value our two ordered queues, never an invented opposing position. */
+function raceValue(state, owner) {
+  const projection = { ...state, active: owner };
+  const value = score(projection, true);
+  if (Math.abs(value) >= 1e9) return value;
+  const face = state.faces[owner];
+  const legal = state.active === owner && state.engaged === null ? allowedWheels(state) : WHEEL_IDS;
+  const downstream = downstreamPreparation(state, owner);
+  let result = value - face.exited.length * 88000 - face.queue.length * 90;
+  for (const [lane, next] of nextBySeries(face, state.geometryVersion).entries()) {
+    if (next > 5) continue;
+    const token = lane * 5 + next;
+    const free = transferPreparation(state, owner, token, WHEEL_IDS, downstream);
+    const blocked = transferPreparation(state, owner, token, legal, downstream);
+    result -= preparationCost(blocked) - preparationCost(free);
+  }
+  return result;
+}
+
+function raceMoves(state, legal, owner) {
+  return rankedMoves(state, legal, true, true).map(move => ({
+    ...move, value: raceValue(move.after, owner),
+  })).sort(compareRankedMoves);
+}
+
+/** Keep distinct resulting positions and represent alternative playable wheels. */
+function raceShortlist(moves, owner, limit) {
+  const unique = new Map();
+  for (const move of moves) {
+    const after = move.after;
+    const key = JSON.stringify([move.wheel, after.angles.map(angle => Math.round(angle / EPSILON)),
+      after.faces[owner], after.verdict?.reason ?? null]);
+    const previous = unique.get(key);
+    if (!previous || compareRankedMoves(move, previous) < 0) unique.set(key, move);
+  }
+  const ranked = [...unique.values()].sort(compareRankedMoves);
+  const selected = ranked.slice(0, Math.min(4, limit));
+  const represented = new Set(selected.map(move => move.wheel));
+  for (const move of ranked) {
+    if (selected.length >= limit) break;
+    if (!represented.has(move.wheel)) { selected.push(move); represented.add(move.wheel); }
+  }
+  for (const move of ranked) {
+    if (selected.length >= limit) break;
+    if (!selected.includes(move)) selected.push(move);
+  }
+  return selected;
+}
+
+/** Possible opposing stops come from public passages, with no hidden pawns.
+ * This is a conservative disturbance model, not a claim about their strategy. */
+function raceOpponentReplies(after, owner) {
+  const base = copyPosition(after);
+  if (!endTurn(base)) return [];
+  // Their last-pawn exception is hidden, so include wheel 5 conservatively.
+  const legal = WHEEL_IDS.filter(wheel => wheel !== base.lastWheel || wheel === 5);
+  const targets = candidates({ ...base, active: owner }, legal, true);
+  const add = (wheel, delta) => {
+    if (!targets.some(move => move.wheel === wheel && Math.abs(move.delta - delta) < EPSILON)) {
+      targets.push({ wheel, delta });
+    }
+  };
+  for (const wheel of legal) for (const delta of [-360, 360, -6, 6]) add(wheel, delta);
+  const opposingFace = 1 - owner;
+  const addTarget = (wheel, localAngle) => {
+    if (!legal.includes(wheel)) return;
+    for (let notch = 0; notch < WHEELS[wheel - 1].notches; notch++) {
+      const target = physicalAngleFor(opposingFace, wheel, notch, localAngle, base.geometryVersion);
+      const positive = normalizeAngle(target - base.angles[wheel - 1]);
+      for (const delta of positive < EPSILON ? [-360, 360] : [positive, positive - 360]) add(wheel, delta);
+    }
+  };
+  for (const gate of FACE_GATES[opposingFace]) {
+    addTarget(gate.from, gate.sourceAngle);
+    addTarget(gate.to, gate.targetAngle);
+  }
+  for (const inlet of inputGates(base.geometryVersion)) addTarget(1, inlet);
+  addTarget(5, OUTPUT_GATE);
+  const unique = new Map();
+  for (const move of targets) {
+    const reply = copyPosition(base);
+    reply.engaged = move.wheel;
+    if (!rotate(reply, move.wheel, move.delta, { stopOnVerdict: true })) continue;
+    if (!reply.verdict) endTurn(reply);
+    const key = JSON.stringify([reply.lastWheel, reply.angles.map(angle => Math.round(angle / EPSILON)),
+      reply.faces[owner], reply.verdict?.reason ?? null]);
+    if (!unique.has(key)) unique.set(key, { ...move, after: reply, value: raceValue(reply, owner) });
+  }
+  return [...unique.values()];
+}
+
+function raceResponseValue(state, owner) {
+  if (state.verdict) return raceValue(state, owner);
+  const moves = raceMoves(state, allowedWheels(state), owner);
+  return moves[0]?.value ?? raceValue(state, owner);
+}
+
+function chooseOriginalMove(view, level, options) {
+  const owner = view.faceIndex;
+  const budget = ORIGINAL_BUDGETS[level] ?? ORIGINAL_BUDGETS.normal;
+  const state = virtualGame(view);
+  state.openingSearch = true;
+  const legal = [...new Set(view.allowedWheels)].filter(wheel => WHEEL_IDS.includes(wheel));
+  const ranked = raceMoves(state, legal, owner);
+  const immediate = ranked.find(move => move.value >= 1e9);
+  const result = move => move ? { wheel: move.wheel, localDelta: move.delta * (owner === 0 ? 1 : -1) } : null;
+  if (immediate) return result(immediate);
+  const safe = ranked.filter(move => move.value > -1e9);
+  const pool = entranceReleaseMoves(state, safe.length ? safe : ranked);
+  if (!pool.length) return null;
+  if (!budget.replies) {
+    const random = typeof options.random === 'function' ? options.random : Math.random;
+    const sample = Math.min(0.999999999, Math.max(0, Number(random()) || 0));
+    // Beginner inaccuracies stay within a bounded preparation cost and never
+    // reintroduce an immediately losing move filtered out above.
+    const near = raceShortlist(pool.filter(move => move.value >= pool[0].value - 700), owner, 8);
+    const index = sample < 0.4 ? 0 : 1 + Math.floor((sample - 0.4) / 0.6 * Math.max(1, near.length - 1));
+    return result(near[index] ?? near[0]);
+  }
+  const roots = raceShortlist(pool, owner, budget.roots);
+  let chosen = roots[0], minimumRisk = Infinity, best = -Infinity;
+  for (const [index, move] of roots.entries()) {
+    const replies = raceOpponentReplies(move.after, owner);
+    const risk = Number(replies.some(reply => reply.value <= -1e9));
+    if (risk > minimumRisk) continue;
+    const worstReplies = [...replies].sort((a, b) => compareRankedMoves(b, a));
+    const examined = [], wheels = new Set();
+    for (const reply of worstReplies) {
+      if (examined.length >= budget.replies) break;
+      if (!wheels.has(reply.wheel)) { examined.push(reply); wheels.add(reply.wheel); }
+    }
+    const values = examined.map(reply => raceResponseValue(reply.after, owner));
+    const immediateValue = raceValue(move.after, owner);
+    const worst = values.length ? Math.min(...values) : immediateValue;
+    const mean = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : immediateValue;
+    const value = worst * 0.65 + mean * 0.20 + immediateValue * 0.15 - Math.abs(move.delta) * 0.003;
+    // Expert first keeps the whole Difficile decision. An extra candidate may
+    // improve it only without sacrificing known immediate progress or safety
+    // for a benefit that depends on an uncertain opposing rotation.
+    if (level === 'expert' && index >= ORIGINAL_BUDGETS.hard.roots
+      && !(risk <= minimumRisk && immediateValue >= raceValue(chosen.after, owner) - EPSILON
+        && value > best + EPSILON)) continue;
+    if (risk < minimumRisk || value > best + EPSILON) {
+      minimumRisk = risk; best = value; chosen = move;
+    }
+  }
+  return result(chosen);
 }
 
 function defensiveValue(state, owner) {
@@ -580,16 +732,17 @@ export function chooseAIMove(view, level = 'normal', options = {}) {
       !SUPPORTED_GEOMETRY_VERSIONS.includes(view.geometryVersion)) return null;
   const legal = [...new Set(view.allowedWheels)].filter(wheel => Number.isInteger(wheel) && wheel >= 1 && wheel <= 5);
   if (!legal.length) return null;
+  if (baseGeometryVersion(view.geometryVersion ?? LEGACY_GEOMETRY_VERSION) === GEOMETRY_VERSION && view.tokenOrder !== 'shuffled') return chooseOriginalMove(view, level, options);
   if (defensiveMode(view, level)) return chooseDefensiveMove(view, level, options);
   const anticipate = view.tokenOrder !== 'shuffled' && (level === 'hard' || level === 'expert')
-    && (view.geometryVersion === GEOMETRY_VERSION || view.geometryVersion === MIRROR_GEOMETRY_VERSION);
-  const relay = anticipate && view.geometryVersion === GEOMETRY_VERSION;
+    && (view.geometryVersion === GEOMETRY_VERSION || view.geometryVersion === REFERENCE_GEOMETRY_VERSION
+      || view.geometryVersion === MIRROR_GEOMETRY_VERSION);
+  const relay = anticipate && (view.geometryVersion === GEOMETRY_VERSION || view.geometryVersion === REFERENCE_GEOMETRY_VERSION);
   const config = level === 'expert' && (view.geometryVersion === MIRROR_GEOMETRY_VERSION
     || view.geometryVersion === MIRROR_FIVE_GEOMETRY_VERSION)
     ? MIRROR_EXPERT_CONFIG : CONFIG[level] ?? CONFIG.normal;
   const state = virtualGame(view);
-  const gustWheel = gustWheelForAI(view);
-  const ranked = rankedMoves(state, legal, anticipate, relay, gustWheel);
+  const ranked = rankedMoves(state, legal, anticipate, relay);
   const safe = ranked.filter(move => move.value > -1e9);
   const preferred = relay ? entranceReleaseMoves(state, safe) : safe;
   const pool = preferred.length ? preferred : ranked;
@@ -609,8 +762,7 @@ export function chooseAIMove(view, level = 'normal', options = {}) {
       // A nearer gain beats the same gain delayed. Root safety always wins.
       // A possible opponent-assisted transfer only breaks close ties.
       const opportunity = relay && possibleOpponentFeed(move, view.faceIndex) ? 12 : 0;
-      const futureCost = move.wheel === gustWheel && Math.abs(move.value) < 1e9 ? GUST_COST * 0.85 : 0;
-      const value = projected * 0.85 + move.value * 0.15 - futureCost
+      const value = projected * 0.85 + move.value * 0.15
         - Math.abs(move.delta) * 0.003 + opportunity;
       if (value > best + EPSILON) { best = value; chosen = move; }
     }
@@ -619,6 +771,5 @@ export function chooseAIMove(view, level = 'normal', options = {}) {
   return {
     wheel: chosen.wheel,
     localDelta: chosen.delta * (view.faceIndex === 0 ? 1 : -1),
-    ...(chosen.wheel === gustWheel && !legal.includes(chosen.wheel) ? { useGust: true } : {}),
   };
 }

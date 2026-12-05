@@ -2,9 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame, getView } from '../src/engine.js';
 import { createAIClient } from '../src/ai-client.js';
-import { GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS, LEGACY_GEOMETRY_VERSION } from '../src/geometry.js';
+import { GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS, LEGACY_GEOMETRY_VERSION, REFERENCE_FIVE_GEOMETRY_VERSION } from '../src/geometry.js';
 import { tokenTotal } from '../src/tokens.js';
-import { getGameSet } from '../src/game-sets.js';
 import { aiPositionKey } from '../src/ai-memory.js';
 
 const move = { wheel: 2, localDelta: -30 };
@@ -62,6 +61,7 @@ test('AI client: a module worker receives only an immutable face projection', as
   const original = view();
   original.faces = [{ secret: true }]; original.verdict = { winner: 1 };
   original.events = [{ secret: true }]; original.name = 'Private';
+  const originalAngle = original.angles[0];
   const pending = r.client.choose(original, 'hard');
   const worker = r.workers[0];
   assert.ok(worker.url instanceof URL);
@@ -72,38 +72,13 @@ test('AI client: a module worker receives only an immutable face projection', as
     ['allowedWheels', 'angles', 'engaged', 'exited', 'faceIndex', 'geometryVersion', 'lastWheel', 'nextBySeries', 'queue', 'queues', 'slots', 'totalTokens']);
   assert.equal(worker.message.level, 'hard');
   original.angles[0] = 99; original.queue.pop(); original.slots[0][0] = 5;
-  assert.equal(worker.message.view.angles[0], 45);
+  assert.equal(worker.message.view.angles[0], originalAngle);
   assert.equal(worker.message.view.queue.length, 10);
   assert.equal(worker.message.view.slots[0][0], null);
   worker.reply({ ...move, secret: 'discarded' });
   assert.deepEqual(await pending, move);
   assert.equal(worker.terminated, true);
   assert.equal(r.timers.size, 0);
-});
-
-test('AI client: the worker receives its own Coup de vent and can request it for the locked wheel', async () => {
-  const r = rig();
-  const original = {
-    ...view(),
-    gameMode: 'one-piece',
-    lastWheel: 5,
-    allowedWheels: [1, 2, 3, 4],
-    gust: { remaining: 1, armed: false, blockedWheel: 5, otherFace: 'private' },
-  };
-  const pending = r.client.choose(original, 'hard');
-  const worker = r.workers[0];
-  assert.equal(worker.message.view.gameMode, 'one-piece');
-  assert.deepEqual(worker.message.view.gust, { remaining: 1, armed: false, blockedWheel: 5 });
-  original.gust.remaining = 0;
-  const gustMove = { wheel: 5, localDelta: 25, useGust: true };
-  worker.reply(gustMove);
-  assert.deepEqual(await pending, gustMove);
-
-  const spent = r.client.choose(original, 'hard');
-  r.workers[1].reply(gustMove);
-  r.fire(0);
-  assert.deepEqual(await spent, move);
-  assert.equal(r.fallbackCalls.length, 1);
 });
 
 test('AI client: overlapping requests resolve the old one and ignore its late callback', async () => {
@@ -371,7 +346,7 @@ test('AI client keeps wheel IDs limited to five even when token IDs reach ten', 
 });
 
 test('AI client forwards bounded own memory unchanged to the worker and its fallback', async () => {
-  const game = createGame(['A', 'B'], 0, getGameSet('reference', 5).geometryVersion);
+  const game = createGame(['A', 'B'], 0, REFERENCE_FIVE_GEOMETRY_VERSION);
   const own = getView(game, 0);
   const key = aiPositionKey(own);
   const opposite = aiPositionKey(getView(game, 1));

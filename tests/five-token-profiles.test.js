@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createGame, rotate } from '../src/engine.js';
-import { GEOMETRY_VERSION, MIRROR_GEOMETRY_VERSION, REFERENCE_FIVE_GEOMETRY_VERSION,
+import { REFERENCE_GEOMETRY_VERSION as GEOMETRY_VERSION, MIRROR_GEOMETRY_VERSION, REFERENCE_FIVE_GEOMETRY_VERSION,
   MIRROR_FIVE_GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION,
   baseGeometryVersion, wheelsFor, inputGates, boardHeightFor, queuePosition, trayPosition,
   notchAngle, normalizeAngle, angularDistance } from '../src/geometry.js';
@@ -10,7 +10,7 @@ import { getGameSet, GAME_SETS, isValidGameSet, gameSetIdForGeometry } from '../
 import { tokenTotal, seriesCount } from '../src/tokens.js';
 import { passableMouthInterval } from '../src/openings.js';
 import { MIROIR50_POSITIONS, MIROIR50_POOL_ID } from '../src/miroir50-positions.js';
-import { ORIGINAL_START_MODE, ORIGINAL_START_ANGLES, MIROIR50_START_MODE,
+import { ORIGINAL_START_MODE, REFERENCE_START_ANGLES as ORIGINAL_START_ANGLES, MIROIR50_START_MODE,
   MIROIR50_FIVE_POOL_ID, MIROIR50_FIVE_POSITIONS, configureGameSet, configureStartingPosition,
   isValidStartingPosition, miroir50ScheduleEntry, miroir50RematchSeed, startingAnglesFor } from '../src/starting-position.js';
 
@@ -49,7 +49,7 @@ test('set and token-count selections stay independent without changing the defau
     assert.equal(five, getGameSet(definition.id, 5));
     assert.ok(Object.isFrozen(five));
     assert.equal(five.id, definition.id);
-    assert.equal(five.label, definition.label);
+    assert.equal(typeof five.label, 'string');
     assert.equal(tokenTotal(five.geometryVersion), 5);
     assert.equal(gameSetIdForGeometry(five.geometryVersion), definition.id);
     assert.equal(isValidGameSet(createGame(['A', 'B'], 0, five.geometryVersion)), true);

@@ -1,6 +1,6 @@
 /** Opening cues use only the displayed face's wheel geometry. Token state is
  * deliberately absent: an open passage may be empty or occupied. */
-import { LEGACY_GEOMETRY_VERSION, wheelsFor, gates, normalizeAngle } from './geometry.js';
+import { LEGACY_GEOMETRY_VERSION, wheelsFor, gates, normalizeAngle, localNotchOffsets } from './geometry.js';
 import { mouthInterval, openingAngleBounds } from './openings.js';
 
 export const PASSAGE_FEEDBACK_HYSTERESIS = .2;
@@ -56,26 +56,24 @@ export function createPassageFeedbackTracker(view, wheelId) {
   if (!Array.isArray(angles) || angles.length !== wheels.length || !angles.every(Number.isFinite)) {
     throw new TypeError('Angles de roues invalides.');
   }
-  const direction = faceIndex === 0 ? 1 : -1;
-  const moving = wheels[wheelId - 1];
+  const movingOffsets = localNotchOffsets(view,wheelId);
   const angle = angles[wheelId - 1];
   const passages = gates(faceIndex).filter(gate => gate.from === wheelId || gate.to === wheelId).map(gate => {
     const sourceMoves = gate.from === wheelId;
     const companionId = sourceMoves ? gate.to : gate.from;
     const ownGate = sourceMoves ? gate.sourceAngle : gate.targetAngle;
     const companionGate = sourceMoves ? gate.targetAngle : gate.sourceAngle;
-    const companion = wheels[companionId - 1];
     const intervals = [];
-    for (let notch = 0; notch < companion.notches; notch += 1) {
-      const companionAngle = angles[companionId - 1] + direction * notch * 360 / companion.notches;
+    for (const offset of localNotchOffsets(view,companionId)) {
+      const companionAngle = angles[companionId - 1] + offset;
       // Express the stationary mouth in the moving wheel's tangent frame,
       // whether the moving wheel is the source or the receiver.
       const fixed = mouthInterval(companionId, companionAngle, companionGate, true);
       const bounds = fixed && openingAngleBounds(wheelId, fixed);
       if (!bounds) continue;
-      for (let ownNotch = 0; ownNotch < moving.notches; ownNotch += 1) {
-        const offset = ownGate - direction * ownNotch * 360 / moving.notches;
-        intervals.push([offset + bounds[0], offset + bounds[1]]);
+      for (const movingOffset of movingOffsets) {
+        const base = ownGate - movingOffset;
+        intervals.push([base + bounds[0], base + bounds[1]]);
       }
     }
     const windows = mergeWindows(intervals);

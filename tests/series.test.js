@@ -2,16 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createGame } from '../src/engine.js';
 import { configurePlayers } from '../src/players.js';
-import { configureStartingPosition, configureGameSet, startingAnglesFor, ORIGINAL_START_MODE,
+import { configureStartingPosition, configureGameSet, startingAnglesFor as versionedStartingAnglesFor, ORIGINAL_START_MODE,
   MIROIR50_START_MODE, miroir50ScheduleEntry } from '../src/starting-position.js';
-import { PREVIOUS_GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS, MIRROR_GEOMETRY_VERSION,
+import { GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION, ORIGINAL_PHOTO_START_ANGLES,
+  PREVIOUS_GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS, MIRROR_GEOMETRY_VERSION,
   wheelsFor, baseGeometryVersion } from '../src/geometry.js';
 import { tokenTotal } from '../src/tokens.js';
 import { createSeries, seriesOf, seriesGameId, parseSeriesCount,
   recordSeriesResult, createNextSeriesGame } from '../src/series.js';
 
+// Historical series keep their own geometry and seeded starting protocol.
+const startingAnglesFor = (seed, round, version = REFERENCE_GEOMETRY_VERSION) =>
+  versionedStartingAnglesFor(seed, round, version);
+
 function match(target = 3, firstStarter = 0) {
-  const game = configurePlayers(createGame(['IA Facile', 'IA Difficile'], firstStarter), [
+  const game = configurePlayers(createGame(['IA Facile', 'IA Difficile'], firstStarter, REFERENCE_GEOMETRY_VERSION), [
     { controller: 'ai', level: 'easy' }, { controller: 'ai', level: 'hard' },
   ]);
   game.series = createSeries(target, { id: 'stable-series', firstStarter });
@@ -210,6 +215,19 @@ test('the durable starter follows the alternation across two renewed rounds', ()
   }
 });
 
+test('randomized series use the saved draws after a round and a reload', () => {
+  let game = match(4, 1);
+  game.series = createSeries(4, { id: game.series.id, firstStarter: 1, starterDraws: '1100' });
+  for (const expectedStarter of [1, 0, 0]) {
+    assert.equal(recordSeriesResult(finished(game)), true);
+    const restored = JSON.parse(JSON.stringify(game));
+    game = createNextSeriesGame(restored);
+    assert.equal(game.starter, expectedStarter);
+    assert.equal(game.active, expectedStarter);
+    assert.equal(game.series.starterDraws, '1100');
+  }
+});
+
 test('an unfinished, unrecorded or mismatched round never creates another game', () => {
   assert.equal(createNextSeriesGame(match()), null);
   const unrecorded = finished().game;
@@ -324,12 +342,14 @@ test('renewed series keep every stored mechanical profile and its associated sta
     ]);
     game.series = createSeries(2, { id: 'profile-test' });
     game.statsId = seriesGameId(game.series);
-    configureStartingPosition(game, { mode: mirror ? MIROIR50_START_MODE : 'varied', seed: 42 }, 1);
+    configureStartingPosition(game, { mode: baseGeometryVersion(geometryVersion) === GEOMETRY_VERSION ? ORIGINAL_START_MODE
+      : mirror ? MIROIR50_START_MODE : 'varied', seed: 42 }, 1);
     recordSeriesResult(finished(game));
     const next = createNextSeriesGame(game);
     assert.equal(next.geometryVersion, geometryVersion);
     assert.equal(next.faces[0].queue.length, tokenTotal(geometryVersion));
-    assert.deepEqual(next.startingAngles, startingAnglesFor(42, 2, geometryVersion));
+    assert.deepEqual(next.startingAngles, baseGeometryVersion(geometryVersion) === GEOMETRY_VERSION ? [...ORIGINAL_PHOTO_START_ANGLES]
+      : startingAnglesFor(42, 2, geometryVersion));
     if (mirror || geometryVersion === PREVIOUS_GEOMETRY_VERSION) assert.notDeepEqual(next.startingAngles, game.startingAngles);
     else assert.deepEqual(next.startingAngles, game.startingAngles);
   }

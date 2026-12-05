@@ -1,6 +1,6 @@
 /** Presentation-only movement. Inputs are authorised local projections and
  * already filtered transfers; this module never receives a complete game. */
-import { WHEELS, LEGACY_GEOMETRY_VERSION, centerFor, queuePosition, trayPosition, trayEntry, notchAngle } from './geometry.js';
+import { WHEELS, LEGACY_GEOMETRY_VERSION, centerFor, queuePosition, trayPosition, trayEntry, notchAngle, localNotchOffset } from './geometry.js';
 import { tokenTotal, tokenSeries, queueLanes } from './tokens.js';
 
 export const ROTOR_DURATION = 100;
@@ -20,8 +20,7 @@ function positionAt(view, location, angles = view.angles) {
   if (location.kind === 'tray') return trayPosition(view.faceIndex, location.index, geometryOf(view));
   const wheel = WHEELS[location.wheel - 1];
   const center = centerFor(view.faceIndex, location.wheel);
-  const direction = view.faceIndex === 1 ? -1 : 1;
-  const radians = ((angles?.[location.wheel - 1] ?? 0) + direction * location.notch * 360 / wheel.notches) * Math.PI / 180;
+  const radians = ((angles?.[location.wheel - 1] ?? 0) + localNotchOffset(view,location.wheel,location.notch)) * Math.PI / 180;
   return { x: center.x + wheel.seatRadius * Math.cos(radians), y: center.y + wheel.seatRadius * Math.sin(radians) };
 }
 
@@ -71,9 +70,11 @@ export function planTokenMotion(before, after, events = []) {
       exited = true;
     }
     if (!points.length || Math.hypot(points.at(-1).x - target.x, points.at(-1).y - target.y) > .001) points.push({ x: target.x, y: target.y });
+    const falling = transfers.some(({from,to}) => from.queue || to.exited || from.wheel !== to.wheel)
+      || (source.location.kind !== target.location.kind && source.location.kind !== 'hub' && target.location.kind !== 'hub');
     return [{ token: target.token, location: target.location, points,
-      kind: exited ? 'exit' : transfers.length || source.location.kind !== target.location.kind ? 'fall' : 'slide',
-      duration: exited ? EXIT_DURATION : transfers.length ? FALL_DURATION + Math.max(0, transfers.length - 1) * 120 : 200 }];
+      kind: exited ? 'exit' : falling ? 'fall' : 'slide',
+      duration: exited ? EXIT_DURATION : falling && transfers.length ? FALL_DURATION + Math.max(0, transfers.length - 1) * 120 : 200 }];
   });
 }
 

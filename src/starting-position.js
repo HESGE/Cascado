@@ -3,7 +3,8 @@
  * with the other starter, without inspecting either player's skill.
  */
 import { GEOMETRY_VERSION, MIRROR_GEOMETRY_VERSION, MIRROR_FIVE_GEOMETRY_VERSION,
-  PREVIOUS_GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS,
+  REFERENCE_GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS,
+  ORIGINAL_PHOTO_START_ANGLES,
   WHEELS, wheelsFor, inputGates, normalizeAngle, notchAngle, baseGeometryVersion } from './geometry.js';
 import { passableMouthInterval } from './openings.js';
 import { tokenTotal } from './tokens.js';
@@ -14,12 +15,19 @@ const MAX_SEED = 0xffffffff;
 const MAX_ROUND = 1000;
 const PHASE_STEPS = 3600;
 const ENTRY_ATTEMPTS = 32;
-// Immutable reconstruction calibration: this named pose belongs specifically
-// to the photographic 1.5 mechanism, not to whichever profile becomes current.
+// Keep the earlier reconstruction's pose attached to its stored geometry.
 export const ORIGINAL_START_MODE = 'original-v1';
 export const MIROIR50_START_MODE = 'miroir-50';
-export const ORIGINAL_START_ANGLES = Object.freeze([348, 22, 116, 8, 31]);
-const ORIGINAL_START_GEOMETRY = 'ddc-v1.5';
+export const ORIGINAL_START_ANGLES = ORIGINAL_PHOTO_START_ANGLES;
+export const REFERENCE_START_ANGLES = Object.freeze([348, 22, 116, 8, 31]);
+
+/** A photographed starting pose belongs to its own mechanical calibration. */
+export function originalStartingAnglesFor(geometryVersion = GEOMETRY_VERSION) {
+  const base = baseGeometryVersion(geometryVersion);
+  if (base === GEOMETRY_VERSION) return [...ORIGINAL_START_ANGLES];
+  if (base === REFERENCE_GEOMETRY_VERSION) return [...REFERENCE_START_ANGLES];
+  throw new TypeError('Le départ original-v1 exige le profil original ou ddc-v1.5.');
+}
 const validSeed = value => Number.isInteger(value) && value >= 0 && value <= MAX_SEED;
 const validRound = value => Number.isInteger(value) && value >= 1 && value <= MAX_ROUND;
 
@@ -99,8 +107,7 @@ export function startingAnglesForMiroir50(seed, round = 1, geometryVersion = MIR
   return miroir50ScheduleEntry(seed, round, geometryVersion).angles;
 }
 
-/** Repeated human rematches always complement the previous pose, even outside
- * the census schedule. The caller independently inverts the saved starter. */
+/** Rematches complement the previous pose within the same family. */
 export function miroir50RematchSeed(game) {
   if (!game || !SUPPORTED_GEOMETRY_VERSIONS.includes(game.geometryVersion)
       || baseGeometryVersion(game.geometryVersion) !== MIRROR_GEOMETRY_VERSION || !isValidStartingPosition(game)) {
@@ -151,7 +158,8 @@ function freshGame(game) {
     && [0, 1].includes(game.active) && game.engaged === null && game.lastWheel === null
     && game.verdict === null && Array.isArray(game.events) && game.events.length === 0
     && Array.isArray(game.angles) && game.angles.length === WHEELS.length
-    && Array.from(game.angles).every(angle => angle === 0)
+    && Array.from(game.angles).every((angle, index) => angle ===
+      (baseGeometryVersion(game.geometryVersion) === GEOMETRY_VERSION ? ORIGINAL_PHOTO_START_ANGLES[index] : 0))
     && isValidGameSet(game)
     && game.startConfig === undefined && game.startingAngles === undefined && game.startingPose === undefined
     && Array.isArray(game.faces) && game.faces.length === 2
@@ -169,15 +177,24 @@ export function configureStartingPosition(game, config = {}, round = 1) {
   const normalized = normalizeStartConfig(config);
   if (!normalized || !validRound(round)) throw new TypeError('Configuration de départ invalide.');
   if (!freshGame(game)) throw new TypeError('Les phases initiales exigent une partie neuve et neutre.');
+  if (baseGeometryVersion(game.geometryVersion) === GEOMETRY_VERSION) {
+    if (!['classic', ORIGINAL_START_MODE].includes(normalized.mode)) {
+      throw new TypeError('Le profil original utilise uniquement le départ des photographies.');
+    }
+    game.startConfig = { mode: ORIGINAL_START_MODE, seed: normalized.seed };
+    game.startingAngles = [...ORIGINAL_START_ANGLES];
+    game.angles = [...ORIGINAL_START_ANGLES];
+    return game;
+  }
   if ((baseGeometryVersion(game.geometryVersion) === MIRROR_GEOMETRY_VERSION) !== (normalized.mode === MIROIR50_START_MODE)) {
     throw new TypeError('Miroir 50 exige son pool fixe de 50 positions et sa géométrie dédiée.');
   }
-  if (normalized.mode === ORIGINAL_START_MODE && baseGeometryVersion(game.geometryVersion) !== ORIGINAL_START_GEOMETRY) {
+  if (normalized.mode === ORIGINAL_START_MODE && baseGeometryVersion(game.geometryVersion) !== REFERENCE_GEOMETRY_VERSION) {
     throw new TypeError('Le départ original-v1 exige le profil ddc-v1.5.');
   }
   if (normalized.mode === 'classic') return game;
   const pose = normalized.mode === MIROIR50_START_MODE ? miroir50ScheduleEntry(normalized.seed, round, game.geometryVersion) : null;
-  const angles = pose ? pose.angles : normalized.mode === ORIGINAL_START_MODE ? ORIGINAL_START_ANGLES
+  const angles = pose ? pose.angles : normalized.mode === ORIGINAL_START_MODE ? originalStartingAnglesFor(game.geometryVersion)
     : startingAnglesFor(normalized.seed, round, game.geometryVersion);
   game.startConfig = normalized;
   game.startingAngles = [...angles];
@@ -207,6 +224,7 @@ export function isValidStartingPosition(game, round = game?.series?.round ?? gam
   const config = normalizeStartConfig(game.startConfig);
   if (!config || !['varied', ORIGINAL_START_MODE, MIROIR50_START_MODE].includes(config.mode) || !Array.isArray(game.startingAngles)
       || game.startingAngles.length !== WHEELS.length) return false;
+  if (baseGeometryVersion(game.geometryVersion) === GEOMETRY_VERSION && config.mode !== ORIGINAL_START_MODE) return false;
   if ((baseGeometryVersion(game.geometryVersion) === MIRROR_GEOMETRY_VERSION) !== (config.mode === MIROIR50_START_MODE)) return false;
   if (config.mode === MIROIR50_START_MODE) {
     const expected = miroir50ScheduleEntry(config.seed, round, game.geometryVersion);
@@ -217,8 +235,8 @@ export function isValidStartingPosition(game, round = game?.series?.round ?? gam
     return Array.from(game.startingAngles).every((angle, index) => angle === expected.angles[index]);
   }
   if (game.startingPose !== undefined) return false;
-  if (config.mode === ORIGINAL_START_MODE && baseGeometryVersion(game.geometryVersion) !== ORIGINAL_START_GEOMETRY) return false;
-  const expected = config.mode === ORIGINAL_START_MODE ? ORIGINAL_START_ANGLES
+  if (config.mode === ORIGINAL_START_MODE && ![GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION].includes(baseGeometryVersion(game.geometryVersion))) return false;
+  const expected = config.mode === ORIGINAL_START_MODE ? originalStartingAnglesFor(game.geometryVersion)
     : startingAnglesFor(config.seed, round, game.geometryVersion);
   return Array.from(game.startingAngles).every((angle, index) => angle === expected[index]);
 }

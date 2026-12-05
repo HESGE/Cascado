@@ -7,12 +7,13 @@ import { configurePlayers } from '../src/players.js';
 import { newSession } from '../src/flow.js';
 import { configureGameSet } from '../src/starting-position.js';
 import { getGameSet } from '../src/game-sets.js';
-import { physicalAngleFor, OUTPUT_GATE, GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION } from '../src/geometry.js';
+import { physicalAngleFor, OUTPUT_GATE, GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION, REFERENCE_FIVE_GEOMETRY_VERSION } from '../src/geometry.js';
 import { isSimulationSession, playSimulationTurn } from '../src/simulation.js';
 import { AI_MEMORY_LIMIT, aiPositionKey, aiStagnation, defensiveMode, rememberedOptions, rememberAIPosition, isValidAIMemory } from '../src/ai-memory.js';
 
 function fresh(set = 'reference', face = 0) {
-  const game = configurePlayers(createGame(['A', 'B'], face, getGameSet(set, 5).geometryVersion),
+  const geometryVersion = set === 'reference' ? REFERENCE_FIVE_GEOMETRY_VERSION : getGameSet(set, 5).geometryVersion;
+  const game = configurePlayers(createGame(['A', 'B'], face, geometryVersion),
     [{ controller: 'ai', level: 'hard' }, { controller: 'ai', level: 'hard' }]);
   configureGameSet(game, set, { mode: set === 'reference' ? 'original-v1' : 'miroir-50', seed: 1 });
   return game;

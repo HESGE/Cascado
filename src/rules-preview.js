@@ -1,7 +1,7 @@
 import { renderBoard as boardSVG } from './board.js';
 import { createGame, getView } from './engine.js';
-import { GEOMETRY_VERSION } from './geometry.js';
-import { ORIGINAL_START_ANGLES } from './starting-position.js';
+import { GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION, baseGeometryVersion } from './geometry.js';
+import { originalStartingAnglesFor } from './starting-position.js';
 import { mountRulesModel } from './rules-model-3d.js';
 
 let previewInstance = 0;
@@ -24,7 +24,9 @@ function previewFace(game, face, namespace) {
 export function rulesPreviewMarkup({ geometryVersion = GEOMETRY_VERSION } = {}) {
   const namespace = `rules-preview-${++previewInstance}`;
   const demonstration = createGame(['Face A', 'Face B'], 0, geometryVersion);
-  demonstration.angles = [...ORIGINAL_START_ANGLES];
+  if ([GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION].includes(baseGeometryVersion(geometryVersion))) {
+    demonstration.angles = originalStartingAnglesFor(geometryVersion);
+  }
   return `<figure class="rules-preview" data-rules-preview data-preview-paused="false" data-preview-manual="false">
     <div class="rules-preview-stage" role="img" aria-label="Vue en trois dimensions du jeu : deux faces et cinq roues communes.">
       <div class="rules-preview-object" id="${namespace}-object" data-preview-object inert aria-hidden="true">

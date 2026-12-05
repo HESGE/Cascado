@@ -10,15 +10,16 @@ Usage : npm run simulate -- --games 10 --ai1 normal --ai2 hard --seed 42
   --ai1 NIVEAU    easy, normal, hard ou expert (normal par défaut)
   --ai2 NIVEAU    easy, normal, hard ou expert (normal par défaut)
   --seed ENTIER   Graine reproductible des départs et des IA faciles (1 par défaut)
-  --set SET       reference ou miroir-50 (reference par défaut)
+  --set SET       reference : original (défaut) ; miroir-50 : profil historique de laboratoire
   --tokens N      5 : une glissière ; 10 : deux séries de 5 (10 par défaut)
-  --starts MODE   classic : ancien neutre à zéro ; varied : même pose par paire ; original : départ reconstitué estimé (classic par défaut)
+  --starts MODE   original : départ photographique estimé (défaut) ; classic : même départ sur le profil original
   --max-turns N   Limite par partie, sans fabriquer d'égalité (10 000 par défaut)
   --json          Résultats structurés, une ligne JSON
   --help          Afficher cette aide
 
 Miroir 50 utilise uniquement ses 50 poses fixes. Ses revanches complémentaires
 croisent les deux premiers joueurs sur 100 manches. --starts ne remélange pas ce lot.
+Les départs varied restent disponibles par l’API sur les anciens profils explicites.
 Le premier joueur alterne à chaque partie. Ctrl+C arrête après le tour en cours.`;
 
 function integer(value, name) {

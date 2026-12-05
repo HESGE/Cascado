@@ -131,7 +131,8 @@ test(`PWA: install, offline navigation and resume under a subpath (${process.env
     const { createGame, rotate } = await import('./src/engine.js');
     const { newSession } = await import('./src/flow.js');
     const { saveGame, loadGame } = await import('./src/storage.js');
-    const session = newSession(createGame(['Camille', 'Léa'], 0));
+    const { configureStartingPosition, ORIGINAL_START_MODE } = await import('./src/starting-position.js');
+    const session = newSession(configureStartingPosition(createGame(['Camille', 'Léa'], 0), { mode: ORIGINAL_START_MODE }));
     rotate(session.game, 1, 5);
     await saveGame(session, { action: 'offline-test' });
     return loadGame();

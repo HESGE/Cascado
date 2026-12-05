@@ -8,7 +8,7 @@ import { createSimulationClient } from '../src/simulation-client.js';
 import { advanceSimulationBatch } from '../src/simulation-worker.js';
 import { configureStartingPosition, configureGameSet, startingAnglesFor } from '../src/starting-position.js';
 import { GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION, MIRROR_GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS,
-  REFERENCE_FIVE_GEOMETRY_VERSION, baseGeometryVersion } from '../src/geometry.js';
+  REFERENCE_FIVE_GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION, baseGeometryVersion } from '../src/geometry.js';
 import { isSimulationSession } from '../src/simulation.js';
 import { tokenTotal } from '../src/tokens.js';
 import { configureStartingTokens } from '../src/starting-tokens.js';
@@ -137,7 +137,7 @@ test('simulation input and accepted output are independent structured copies', a
   worker.reply(response);
   const result = await pending;
   response.session.game.angles[0] = 321;
-  assert.equal(result.session.game.angles[0], 0);
+  assert.equal(result.session.game.angles[0], snapshot.game.angles[0]);
   assert.deepEqual(Object.keys(result).sort(), ['session', 'status', 'turns']);
   assert.equal(result.session.game.faces[0].queue.length, 10);
 });
@@ -332,7 +332,7 @@ test('worker batches stop immediately on a result or a blocked step', () => {
 });
 
 test('worker progress preserves reproducible starting metadata and rejects a coherent replacement', async () => {
-  const original = session();
+  const original = session(REFERENCE_GEOMETRY_VERSION);
   configureStartingPosition(original.game, { mode: 'varied', seed: 42 }, 1);
   original.game.angles = [1, 2, 3, 4, 5];
   const r = rig();
@@ -348,7 +348,7 @@ test('worker progress preserves reproducible starting metadata and rejects a coh
   for (const change of [
     value => {
       value.session.game.startConfig = { mode: 'varied', seed: 43 };
-      value.session.game.startingAngles = startingAnglesFor(43, 1);
+      value.session.game.startingAngles = startingAnglesFor(43, 1, REFERENCE_GEOMETRY_VERSION);
     },
     value => { delete value.session.game.startConfig; delete value.session.game.startingAngles; },
   ]) {

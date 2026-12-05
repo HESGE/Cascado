@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
-import { createGame, rotate, ONE_PIECE_MODE } from '../src/engine.js';
-import { GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION } from '../src/geometry.js';
+import { createGame, rotate } from '../src/engine.js';
+import { GEOMETRY_VERSION, ORIGINAL_FIVE_GEOMETRY_VERSION, REFERENCE_FIVE_GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION } from '../src/geometry.js';
 import { newSession } from '../src/flow.js';
 import { AI_LEVELS } from '../src/ai.js';
 import { configurePlayers, playerSettings, singleHumanIndex } from '../src/players.js';
@@ -23,7 +23,7 @@ function between(start, end) {
   assert.ok(first >= 0 && last > first, `App setup boundary remains available: ${start}`);
   return source.slice(first, last);
 }
-const setup = between('const onePieceBrand =', '\nlet session =')
+const setup = between('const originalFormatLabel =', '\nconst setCaption')
   + between('function prepare(', '\nconst phoneIcon =')
   + between('function ensureStatisticsIdentity(', '\nasync function ensureLegacyStatisticsIdentity(')
   + between("app.addEventListener('click',async event=>{", "\napp.addEventListener('keydown'");
@@ -69,8 +69,8 @@ function harness(saved = null, options = {}) {
   let overrides = {};
   let masks = 0;
   const context = vm.createContext({
-    app, session: saved, mode: 'home', storageReady: options.storageReady ?? true, failed: false,
-    GEOMETRY_VERSION, ORIGINAL_START_MODE, ORIGINAL_START_ANGLES, AI_LEVELS,
+    app, session: saved, mode: 'home', incompatibleSavedGame: options.incompatibleSavedGame ?? false, storageReady: options.storageReady ?? true, failed: options.failed ?? false,
+    GEOMETRY_VERSION, ORIGINAL_FIVE_GEOMETRY_VERSION, ORIGINAL_START_MODE, ORIGINAL_START_ANGLES, AI_LEVELS,
     GAME_SETS, getGameSet, gameSetIdForGeometry, MIROIR50_START_MODE, randomMiroir50Seed, miroir50RematchSeed,
     gameSetPreference: options.setPreference ?? 'reference',
     gameStartPreference: options.gameStartPreference ?? ORIGINAL_START_MODE,
@@ -83,14 +83,19 @@ function harness(saved = null, options = {}) {
     removeHumanName: (roster, name, suppliedStorage = storage) => removeHumanName(roster, name, suppliedStorage),
     seriesCountPreference: 10, simulationModePreference: 'headless', startModePreference: options.preference ?? 'varied',
     aiGeneration: 0, selected: null, document: { hidden: false }, brand: '<div>CASCADO</div>',
-    createGame, configurePlayers, playerSettings, newSession, ONE_PIECE_MODE,
+    createGame, configurePlayers, playerSettings, newSession,
     normalizeStartConfig, createSeries, seriesOf, seriesGameId, parseSeriesCount,
     configureStartingPosition(game, config, round) {
       calls.push({ game, config: { ...config }, round });
       return configureStartingPosition(game, config, round);
     },
     crypto: {
-      getRandomValues(array) { array[0] = 42; return array; },
+      getRandomValues(array) {
+        if (array.BYTES_PER_ELEMENT === 1) {
+          for (let index = 0; index < array.length; index++) array[index] = options.starterDraws?.[index] ?? 0;
+        } else array[0] = 42;
+        return array;
+      },
       randomUUID: () => 'setup-test-game',
     },
     FormData: class {
@@ -129,119 +134,25 @@ function harness(saved = null, options = {}) {
   };
 }
 
-test('the home shortcut opens One Piece setup and keeps its characters out of the classic roster', async () => {
-  const h = harness(null,{tokenCountPreference:5,tokenOrderPreference:'shuffled'});
-  await h.click('one-piece');
-  assert.equal(h.defaults().get('game-mode'),ONE_PIECE_MODE);
-  assert.equal(h.saves.length,0);
-  await h.submit({character1:'nami', character2:'crocodile'});
-  const { game } = h.saves[0].session;
-  assert.deepEqual(game.characters, ['nami','crocodile']);
-  assert.deepEqual(game.players.map(player => player.name), ['Nami','Crocodile']);
-  assert.equal(tokenTotal(game.geometryVersion),10);
-  assert.equal(tokenOrderMode(game),'ordered');
-  assert.deepEqual(h.context.humanRoster.names,['Camille','Léa']);
-  h.prepare(true,true);
-  assert.equal(h.defaults().get('game-mode'),ONE_PIECE_MODE);
-  assert.equal(h.defaults().get('character1'),'nami');
-  assert.equal(h.defaults().get('character2'),'crocodile');
-});
-
-test('One Piece setup rejects duplicate or unknown characters before replacing the save', async () => {
-  const saved = newSession(createGame(['Camille','Léa']));
-  const h = harness(saved);
-  h.prepare(true);
-  for (const character2 of ['nami', 'unknown']) {
-    await h.submit({'game-mode':ONE_PIECE_MODE, character1:'nami', character2});
-  }
-  assert.equal(h.context.session,saved);
-  assert.equal(h.saves.length,0);
-});
-
-for (const set of ['reference','miroir-50']) for (const order of ['ordered','shuffled']) for (const automatic of [false,true]) {
-  test(`${set}, ${order}, ${automatic ? 'automatic' : 'ordinary'} setup starts five pions per face with one inlet`, async () => {
-    const h = harness(null,{setPreference:set,tokenCountPreference:5,tokenOrderPreference:order});
-    h.prepare(false,false,automatic);
-    assert.equal(h.defaults().get('token-count'),'5');
-    await h.submit({'series-count':'4'});
-    const game = h.context.session.game;
-    assert.equal(game.geometryVersion,getGameSet(set,5).geometryVersion);
-    assert.equal(tokenTotal(game.geometryVersion),5);
-    assert.deepEqual(game.faces[0].queue,game.faces[1].queue);
-    assert.notEqual(game.faces[0].queue,game.faces[1].queue);
-    assert.deepEqual([...game.faces[0].queue].sort((a,b)=>a-b),[1,2,3,4,5]);
-    assert.equal(tokenOrderMode(game),order);
-    assert.equal(h.saves.length,1);
-    if(automatic) assert.equal(game.series.target,4);
-  });
+function assertOriginal(game, starter = 0, count = 10) {
+  assert.equal(game.geometryVersion, count === 5 ? ORIGINAL_FIVE_GEOMETRY_VERSION : GEOMETRY_VERSION);
+  assert.equal(game.gameSetId, 'reference');
+  assert.equal(tokenTotal(game.geometryVersion), count);
+  assert.equal(game.startConfig.mode, ORIGINAL_START_MODE);
+  assert.deepEqual(game.startingAngles, [...ORIGINAL_START_ANGLES]);
+  assert.deepEqual(game.angles, [...ORIGINAL_START_ANGLES]);
+  assert.equal(game.starter, starter);
+  assert.equal(game.active, starter);
+  assert.equal(tokenOrderMode(game), 'ordered');
+  assert.equal(game.tokenStart, undefined);
+  assert.equal(game.gameMode, undefined);
+  assert.equal(game.series, undefined);
+  assert.equal(game.simulationMode, undefined);
+  for(const face of game.faces) assert.deepEqual(face.queue, Array.from({length:count},(_,index)=>index+1));
+  assert.notEqual(game.faces[0].queue, game.faces[1].queue);
 }
 
-test('a five-token shuffled rematch preserves its format and draw despite future ten-token preferences', async () => {
-  const game = configureStartingPosition(createGame(['Camille','Léa'],0,getGameSet('reference',5).geometryVersion),{mode:ORIGINAL_START_MODE});
-  configureStartingTokens(game,'shuffled',123);
-  const initial = [...game.faces[0].queue];
-  const h = harness(newSession(game),{tokenCountPreference:10,tokenOrderPreference:'ordered'});
-  h.prepare(true,true);
-  assert.equal(h.defaults().get('token-count'),'5');
-  await h.submit();
-  assert.equal(tokenTotal(h.context.session.game.geometryVersion),5);
-  assert.deepEqual(h.context.session.game.faces[0].queue,initial);
-  assert.deepEqual(h.context.session.game.faces[1].queue,initial);
-});
-
-test('invalid token counts cannot replace or save the existing game', async () => {
-  for(const count of ['6','0','-5','unknown']){
-    const saved = newSession(createGame(['Camille','Léa']));
-    const before = structuredClone(saved);
-    const h = harness(saved);
-    h.prepare(true);
-    await h.submit({'token-count':count});
-    assert.equal(h.context.session,saved);
-    assert.deepEqual(saved,before);
-    assert.equal(h.calls.length,0);
-    assert.equal(h.saves.length,0);
-  }
-});
-
-test('shuffled token option gives both faces the same seeded lanes through normal setup', async () => {
-  const h = harness(null, { tokenOrderPreference: 'shuffled' });
-  h.prepare();
-  assert.equal(h.defaults().get('token-order'), 'shuffled');
-  await h.submit();
-  const game = h.context.session.game;
-  assert.equal(game.tokenStart.mode, 'shuffled');
-  assert.deepEqual(game.faces[0].queue, game.faces[1].queue);
-  assert.notEqual(game.faces[0].queue, game.faces[1].queue);
-  assert.notDeepEqual(game.faces[0].queue, [1,2,3,4,5,6,7,8,9,10]);
-  assert.deepEqual([...game.faces[0].queue].sort((a,b)=>a-b), [1,2,3,4,5,6,7,8,9,10]);
-  assert.deepEqual(game.startingAngles, ORIGINAL_START_ANGLES);
-});
-
-test('a shuffled rematch preserves its starting combination despite a changed Options preference', async () => {
-  const game = configureStartingPosition(createGame(['Camille','Léa']), { mode: ORIGINAL_START_MODE });
-  configureStartingTokens(game, 'shuffled', 123);
-  const original = [...game.faces[0].queue];
-  const h = harness(newSession(game), { tokenOrderPreference: 'ordered' });
-  h.prepare(true,true);
-  assert.equal(h.defaults().get('token-order'), 'shuffled');
-  await h.submit();
-  assert.deepEqual(h.context.session.game.faces[0].queue, original);
-  assert.deepEqual(h.context.session.game.faces[1].queue, original);
-  assert.equal(h.context.session.game.tokenStart.seed, 123);
-});
-
-test('an invalid token-order setup value leaves the saved game untouched', async () => {
-  const saved = newSession(createGame(['Camille','Léa']));
-  const before = structuredClone(saved);
-  const h = harness(saved);
-  h.prepare(true);
-  await h.submit({ 'token-order': 'unknown' });
-  assert.deepEqual(saved,before);
-  assert.equal(h.context.session,saved);
-  assert.deepEqual(h.saves,[]);
-});
-
-function sessionFor(mode, version = GEOMETRY_VERSION) {
+function sessionFor(mode = ORIGINAL_START_MODE, version = GEOMETRY_VERSION) {
   const game = configurePlayers(createGame(['Camille', 'Léa'], 0, version),
     [{ controller: 'human' }, { controller: 'human' }]);
   if (mode) configureStartingPosition(game, { mode, seed: 42 });
@@ -249,251 +160,116 @@ function sessionFor(mode, version = GEOMETRY_VERSION) {
   return newSession(game);
 }
 
-for (const preference of ['varied', 'classic', ORIGINAL_START_MODE]) {
-  test(`ordinary setup uses the reconstructed original pose independently of automatic preference ${preference}`, async () => {
-    const h = harness(null, { preference });
-    await h.click('new');
-    assert.equal(h.defaults().get('start-mode'), ORIGINAL_START_MODE);
-    await h.submit({ starter: 1 });
-    assert.equal(h.calls.length, 1);
-    assert.equal(h.calls[0].config.mode, ORIGINAL_START_MODE);
-    assert.deepEqual(h.context.session.game.angles, [...ORIGINAL_START_ANGLES]);
-    assert.equal(h.context.session.game.active, 1);
-    assert.equal(h.context.session.game.starter, 1);
-    assert.equal(h.context.session.game.startConfig.mode, ORIGINAL_START_MODE);
-    assert.equal(h.saves.length, 1);
-    assert.deepEqual(h.saves[0].session.game.angles, [...ORIGINAL_START_ANGLES]);
-    assert.equal(h.preferences.has('ddc-start-mode'), false, 'ordinary setup must not overwrite the automatic comparison preference');
-  });
-}
-
-test('ordinary setup can explicitly choose the former neutral pose and still configures it before saving', async () => {
-  const h = harness(null, { gameStartPreference: 'classic' });
-  h.prepare();
-  assert.equal(h.defaults().get('start-mode'), 'classic');
-  await h.submit();
-  assert.equal(h.calls.length, 1);
-  assert.equal(h.calls[0].config.mode, 'classic');
-  assert.deepEqual(h.context.session.game.angles, [0, 0, 0, 0, 0]);
-  assert.equal(h.context.session.game.startConfig, undefined);
-  assert.deepEqual(h.saves[0].session.game.angles, [0, 0, 0, 0, 0]);
-  assert.equal(h.preferences.has('ddc-start-mode'), false);
-});
-
-test('automatic setup retains paired varied starts as its default and saves its own preference', async () => {
-  const h = harness();
-  await h.click('automatic');
-  assert.equal(h.defaults().get('start-mode'), 'varied');
-  await h.submit({ 'series-count': 4 });
-  const game = h.context.session.game;
-  assert.equal(h.calls.length, 1);
-  assert.equal(game.startConfig.mode, 'varied');
-  assert.deepEqual(game.angles, startingAnglesFor(42, 1));
-  assert.equal(game.series.target, 4);
-  assert.equal(game.simulationMode, 'headless');
-  assert.equal(h.preferences.get('ddc-start-mode'), 'varied');
-  assert.ok(game.players.every(player => player.controller === 'ai'));
-});
-
-for (const mode of [ORIGINAL_START_MODE, 'classic']) {
-  test(`automatic setup configures the explicitly selected ${mode} start`, async () => {
-    const h = harness();
-    h.prepare(false, false, true);
-    await h.submit({ 'start-mode': mode, 'series-count': 3 });
-    assert.equal(h.calls.length, 1);
-    assert.equal(h.calls[0].config.mode, mode);
-    assert.deepEqual(h.context.session.game.angles, mode === ORIGINAL_START_MODE ? [...ORIGINAL_START_ANGLES] : [0, 0, 0, 0, 0]);
-    assert.equal(h.context.session.game.series.target, 3);
-    assert.equal(h.preferences.get('ddc-start-mode'), mode);
-  });
-}
-
-for (const mode of [ORIGINAL_START_MODE, 'classic']) {
-  test(`ordinary rematch retains a saved current-profile ${mode} start and alternates the starter`, async () => {
-    const saved = sessionFor(mode);
-    rotate(saved.game, 1, 20);
-    const snapshot = structuredClone(saved);
-    const h = harness(saved);
-    await h.click('rematch');
-    assert.equal(h.defaults().get('start-mode'), mode);
-    assert.deepEqual(saved, snapshot, 'merely opening a rematch must not realign the old session');
-    await h.submit();
-    assert.notEqual(h.context.session, saved);
-    assert.deepEqual(saved, snapshot);
-    assert.equal(h.calls.length, 1);
-    assert.equal(h.calls[0].config.mode, mode);
-    assert.deepEqual(h.context.session.game.angles, mode === ORIGINAL_START_MODE ? [...ORIGINAL_START_ANGLES] : [0, 0, 0, 0, 0]);
-    assert.equal(h.context.session.game.starter, 1);
-    assert.deepEqual(Array.from(h.context.session.game.players, player => player.name), ['Camille', 'Léa']);
-  });
-}
-
-for (const mode of [ORIGINAL_START_MODE, 'classic']) {
-  test(`automatic rematch preserves its saved ${mode} setting, count and display instead of the global preference`, async () => {
-    const saved = sessionFor(mode);
-    configurePlayers(saved.game, [{ controller: 'ai', level: 'hard' }, { controller: 'ai', level: 'normal' }]);
-    saved.game.series = createSeries(8, { id: 'previous-series', firstStarter: 0 });
-    saved.game.statsId = seriesGameId(saved.game.series);
-    saved.game.simulationMode = 'board';
-    const snapshot = structuredClone(saved);
-    const h = harness(saved, { preference: 'varied' });
-    await h.click('rematch');
-    assert.equal(h.defaults().get('start-mode'), mode);
-    assert.equal(h.defaults().get('series-count'), '8');
-    assert.equal(h.defaults().get('simulation-mode'), 'board');
-    await h.submit();
-    const game = h.context.session.game;
-    assert.equal(h.calls.length, 1);
-    assert.equal(h.calls[0].config.mode, mode);
-    assert.equal(game.series.target, 8);
-    assert.equal(game.series.firstStarter, 1);
-    assert.equal(game.simulationMode, 'board');
-    assert.equal(game.players[0].level, 'hard');
-    assert.equal(game.players[1].level, 'normal');
-    assert.equal(h.preferences.get('ddc-start-mode'), mode);
-    assert.deepEqual(saved, snapshot);
-  });
-}
-
-test('an older neutral game keeps five tokens on rematch while using the current Reference phases', async () => {
-  const saved = sessionFor(null, PREVIOUS_GEOMETRY_VERSION);
+test('a removed automatic shortcut neither replaces a save nor opens another setup', async () => {
+  const saved = sessionFor(), before = structuredClone(saved);
   const h = harness(saved);
-  await h.click('rematch');
-  assert.equal(h.defaults().get('start-mode'), 'classic');
-  await h.submit();
-  assert.equal(h.context.session.game.geometryVersion, getGameSet('reference',5).geometryVersion);
-  assert.equal(h.defaults().get('token-count'), '5');
-  assert.equal(h.context.session.game.faces[0].queue.length, 5);
-  assert.deepEqual(h.context.session.game.angles, [0, 0, 0, 0, 0]);
-  assert.equal(saved.game.geometryVersion, PREVIOUS_GEOMETRY_VERSION);
-  assert.deepEqual(saved.game.angles, [0, 0, 0, 0, 0]);
-});
-
-for (const automatic of [false, true]) {
-  test(`${automatic ? 'automatic' : 'ordinary'} setup rejects an invalid start mode before replacing or saving the active game`, async () => {
-    const saved = sessionFor(ORIGINAL_START_MODE);
-    const snapshot = structuredClone(saved);
-    const h = harness(saved);
-    h.prepare(true, false, automatic);
-    await h.submit({ 'start-mode': 'unknown', 'series-count': 4 });
+  for(const action of ['automatic']) {
+    await h.click(action);
+    assert.equal(h.context.mode, 'home');
     assert.equal(h.context.session, saved);
-    assert.deepEqual(saved, snapshot);
-    assert.equal(h.calls.length, 0);
-    assert.equal(h.saves.length, 0);
-    assert.equal(h.preferences.has('ddc-start-mode'), false);
+    assert.equal(h.app.innerHTML, '');
+  }
+  assert.deepEqual(saved, before);
+  assert.equal(h.saves.length, 0);
+});
+
+test('setup has only player choices, four AI levels and no obsolete variant or series fields', () => {
+  const h = harness(); h.prepare();
+  assert.match(h.app.innerHTML, /Positionnement original/);
+  for(const name of ['game-set','start-mode','token-order','token-count','game-mode','series-count','simulation-mode','starter']) {
+    assert.equal(h.defaults().has(name), false, `${name} is not a setup control`);
+  }
+  assert.doesNotMatch(h.app.innerHTML, /Miroir 50|Duel automatique/);
+  for(const seat of [1,2]) {
+    const select = h.app.innerHTML.match(new RegExp(`<select name="level${seat}"[^>]*>([\\s\\S]*?)<\\/select>`))[1];
+    assert.deepEqual([...select.matchAll(/<option value="([^"]+)"/g)].map(match => match[1]), ['easy','normal','hard','expert']);
+  }
+});
+
+for(const set of ['reference','miroir-50']) for(const count of [5,10]) for(const order of ['ordered','shuffled'])
+  for(const start of ['classic','varied',ORIGINAL_START_MODE]) {
+    test(`original ${count}-token setup honors the format and ignores retired ${set}/${order}/${start} settings`, async () => {
+      const preferences = new Map([['ddc-game-set',set],['ddc-token-count',String(count)],['ddc-token-order',order],['ddc-game-start-mode',start]]);
+      const h = harness(null, { preferences, setPreference:set, tokenCountPreference:count, tokenOrderPreference:order,
+        gameStartPreference:start, preference:start, starterDraws:[1] });
+      h.prepare();
+      await h.submit({'game-set':set,'token-count':count,'token-order':order,'start-mode':start,
+        'game-mode':'legacy-mode', legacyFeature:'unavailable', 'series-count':100, 'simulation-mode':'headless'});
+      assertOriginal(h.context.session.game,1,count);
+      assert.equal(h.calls.length,1);
+      assert.equal(h.calls[0].config.mode,ORIGINAL_START_MODE);
+      assert.equal(h.saves.length,1);
+      assert.equal(h.saves[0].meta.type,'new-game');
+      assertOriginal(h.saves[0].session.game,1,count);
+      for(const [key,value] of [['ddc-game-set',set],['ddc-token-count',String(count)],['ddc-token-order',order],['ddc-game-start-mode',start]]) {
+        assert.equal(preferences.get(key),value,'removed preferences are not rewritten');
+      }
+    });
+  }
+
+for(const starter of [0,1]) test(`starter draw ${starter} is honored without an editable starter control`, async () => {
+  const h = harness(null,{starterDraws:[starter]});
+  await h.click('new'); await h.submit({starter:1-starter});
+  assertOriginal(h.context.session.game,starter);
+  assert.equal(h.saves[0].session.recipient,starter);
+});
+
+test('obsolete invalid form settings cannot inject another game profile or token arrangement', async () => {
+  const h = harness(); h.prepare();
+  await h.submit({'game-set':'unknown','start-mode':'unknown','token-count':'-5','token-order':'unknown','game-mode':'legacy-mode'});
+  assertOriginal(h.context.session.game);
+});
+
+test('opening and cancelling setup or resuming a compatible save never reapplies the starting pose', async () => {
+  const saved = sessionFor(); rotate(saved.game,1,20);
+  const before = structuredClone(saved), h = harness(saved);
+  await h.click('new'); await h.click('home'); await h.click('resume');
+  assert.equal(h.context.session,saved); assert.deepEqual(saved,before);
+  assert.equal(h.context.mode,'handoff');assert.equal(h.masks(),1);
+  assert.equal(h.calls.length,0);assert.equal(h.saves.length,0);
+});
+
+test('an incompatible save cannot be resumed by a stale resume action', async () => {
+  const saved = sessionFor(null,PREVIOUS_GEOMETRY_VERSION), before = structuredClone(saved);
+  const h = harness(saved,{incompatibleSavedGame:true});
+  await h.click('resume');
+  assert.equal(h.masks(),0);assert.equal(h.context.session,saved);assert.deepEqual(saved,before);
+  assert.equal(h.saves.length,0);
+});
+
+for(const blocked of ['storage','failure']) test(`setup cannot replace or reconfigure a save while blocked by ${blocked}`, async () => {
+  const saved = sessionFor(), before = structuredClone(saved);
+  const h = harness(saved,{storageReady:blocked!=='storage',failed:blocked==='failure'});
+  h.prepare(true);await h.submit();
+  assert.equal(h.context.session,saved);assert.deepEqual(saved,before);
+  assert.equal(h.calls.length,0);assert.equal(h.saves.length,0);
+});
+
+for(const kind of ['current','five','legacy-five','shuffled','mirror','legacy-mode','series']) {
+  test(`${kind} rematch always starts the original profile without mutating the old match first`, async () => {
+    let saved;
+    if(kind==='five') saved = sessionFor(ORIGINAL_START_MODE,ORIGINAL_FIVE_GEOMETRY_VERSION);
+    else if(kind==='legacy-five') saved = sessionFor(ORIGINAL_START_MODE,REFERENCE_FIVE_GEOMETRY_VERSION);
+    else if(kind==='mirror') saved = newSession(configureStartingPosition(createGame(['Camille','Léa'],0,getGameSet('miroir-50').geometryVersion),{mode:MIROIR50_START_MODE,seed:17}));
+    else if(kind==='legacy-mode') { saved = sessionFor(); saved.game.gameMode='legacy-mode'; }
+    else saved = sessionFor();
+    if(kind==='shuffled') configureStartingTokens(saved.game,'shuffled',123);
+    if(kind==='series') {
+      saved.game.series=createSeries(8,{id:'former-series',firstStarter:0});
+      saved.game.statsId=seriesGameId(saved.game.series);saved.game.simulationMode='headless';
+    }
+    configurePlayers(saved.game,[{controller:'ai',level:'hard'},{controller:'ai',level:'expert'}]);
+    const before=structuredClone(saved), h=harness(saved,{starterDraws:[1],incompatibleSavedGame:!['current','five'].includes(kind)});
+    await h.click('rematch');
+    assert.equal(h.context.session,saved);assert.deepEqual(saved,before);assert.equal(h.saves.length,0);
+    await h.submit();
+    assert.notEqual(h.context.session,saved);assert.deepEqual(saved,before);
+    assertOriginal(h.context.session.game,1,tokenTotal(saved.game.geometryVersion));
+    assert.deepEqual(Array.from(h.context.session.game.players,player=>player.level),['hard','expert']);
+    assert.equal(h.context.incompatibleSavedGame,false);
+    assert.equal(h.saves.length,1);
   });
 }
-
-test('opening or cancelling setup and resuming an active save never reapplies a starting pose', async () => {
-  const saved = sessionFor(ORIGINAL_START_MODE);
-  rotate(saved.game, 1, 20);
-  const snapshot = structuredClone(saved);
-  const h = harness(saved);
-  await h.click('new');
-  assert.equal(h.context.mode, 'preparation');
-  await h.click('home');
-  await h.click('resume');
-  assert.equal(h.context.session, saved);
-  assert.deepEqual(saved, snapshot);
-  assert.equal(h.context.mode, 'handoff');
-  assert.equal(h.calls.length, 0);
-  assert.equal(h.saves.length, 0);
-  assert.equal(h.masks(), 1);
-});
-
-test('setup cannot replace or reconfigure a save before storage is ready', async () => {
-  const saved = sessionFor(ORIGINAL_START_MODE);
-  const snapshot = structuredClone(saved);
-  const h = harness(saved, { storageReady: false });
-  h.prepare(true);
-  await h.submit();
-  assert.equal(h.context.session, saved);
-  assert.deepEqual(saved, snapshot);
-  assert.equal(h.calls.length, 0);
-  assert.equal(h.saves.length, 0);
-});
-
-for (const automatic of [false, true]) {
-  test(`${automatic ? 'automatic' : 'ordinary'} setup selects the exact Miroir 50 profile and pool before saving`, async () => {
-    const h = harness(null, { setPreference: 'miroir-50' });
-    h.prepare(false, false, automatic);
-    assert.equal(h.defaults().get('game-set'), 'miroir-50');
-    assert.match(h.app.innerHTML, /<input[^>]*type="hidden"[^>]*name="game-set"[^>]*value="miroir-50"/);
-    assert.doesNotMatch(h.app.innerHTML, /<select[^>]*name="game-set"/);
-    await h.submit({ 'start-mode': 'unknown', 'series-count': 100, starter: 1 });
-    const game = h.context.session.game;
-    assert.equal(game.gameSetId, 'miroir-50');
-    assert.equal(game.geometryVersion, getGameSet('miroir-50').geometryVersion);
-    assert.equal(game.startConfig.mode, MIROIR50_START_MODE);
-    assert.deepEqual(game.startingAngles, miroir50ScheduleEntry(0, 1).angles);
-    assert.equal(h.saves[0].session.game.startingPose.poseId, game.startingPose.poseId);
-    assert.equal(h.preferences.has('ddc-game-set'), false, 'Options owns the set preference; starting a game does not rewrite it');
-    assert.equal(h.preferences.has('ddc-start-mode'), false);
-    assert.equal(h.context.app.dataset.gameSet, 'miroir-50');
-    assert.ok(game.faces.every(face => face.queue.length === 10));
-    if(automatic) assert.equal(game.series.target, 100);
-    else assert.equal(game.starter, 1);
-  });
-}
-
-test('Miroir 50 rematch complements the stored initial pose and reverses the starter without altering the save', async () => {
-  const game = configureStartingPosition(createGame(['A','B'], 1, getGameSet('miroir-50').geometryVersion), { mode:MIROIR50_START_MODE, seed:17 });
-  game.starter = 1;
-  rotate(game, 2, 15);
-  const saved = newSession(game);
-  const snapshot = structuredClone(saved);
-  const h = harness(saved);
-  await h.click('rematch');
-  assert.equal(h.defaults().get('game-set'), 'miroir-50');
-  assert.deepEqual(saved, snapshot);
-  await h.submit();
-  const next = h.context.session.game;
-  assert.equal(next.starter, 0);
-  assert.equal(next.startingPose.familyId, game.startingPose.familyId);
-  assert.notEqual(next.startingPose.role, game.startingPose.role);
-  assert.deepEqual(next.startingAngles, miroir50ScheduleEntry(miroir50RematchSeed(game), 1).angles);
-  assert.deepEqual(saved, snapshot);
-});
-
-test('invalid set selection never replaces the saved session or writes preferences', async () => {
-  const saved = sessionFor(ORIGINAL_START_MODE);
-  const snapshot = structuredClone(saved);
-  const h = harness(saved);
-  h.prepare(true);
-  await h.submit({ 'game-set':'miroir-500' });
-  assert.equal(h.context.session, saved);
-  assert.deepEqual(saved, snapshot);
-  assert.equal(h.saves.length, 0);
-  assert.equal(h.preferences.size, 0);
-});
-
-test('remembering Miroir 50 only selects a fresh setup and never changes a resumed Reference game', async () => {
-  const saved = sessionFor(ORIGINAL_START_MODE);
-  const snapshot = structuredClone(saved);
-  const h = harness(saved, {setPreference:'miroir-50'});
-  h.prepare(true);
-  assert.equal(h.defaults().get('game-set'), 'miroir-50');
-  await h.click('home');
-  await h.click('resume');
-  assert.equal(h.context.session, saved);
-  assert.deepEqual(saved, snapshot);
-  assert.equal(h.calls.length, 0);
-  assert.equal(h.saves.length, 0);
-});
-
-test('ordinary setup takes hidden next-game settings from Options without rewriting their preferences', async () => {
-  const h = harness(null, { gameStartPreference: 'classic', setPreference: 'reference', preference: 'varied' });
-  h.prepare();
-  assert.equal(h.defaults().get('game-set'), 'reference');
-  assert.equal(h.defaults().get('start-mode'), 'classic');
-  assert.match(h.app.innerHTML, /<input[^>]*type="hidden"[^>]*name="game-set"/);
-  assert.match(h.app.innerHTML, /<input[^>]*type="hidden"[^>]*name="start-mode"/);
-  assert.doesNotMatch(h.app.innerHTML, /<select[^>]*name="(?:game-set|start-mode)"/);
-  await h.submit();
-  assert.equal(h.context.session.game.startConfig, undefined);
-  assert.deepEqual(h.context.session.game.angles, [0, 0, 0, 0, 0]);
-  for (const key of ['ddc-game-set', 'ddc-game-start-mode', 'ddc-start-mode']) assert.equal(h.preferences.has(key), false);
-});
 
 test('new human names are normalized, remembered and selectable on subsequent setup and a later app opening', async () => {
   const h = harness(null, { humanRoster: loadHumanRoster(null) });
@@ -531,22 +307,20 @@ test('a mixed game ignores the AI name fields and remembers only the chosen huma
   assert.ok(stored.names.includes('Anaïs'));assert.ok(stored.names.includes('Éloïse'));
 });
 
-test('an automatic duel has no editable name fields, applies both levels and preserves remembered humans', async () => {
-  const roster = rememberHumanNames(loadHumanRoster(null), ['Anaïs', 'Noé'], null);
-  const h = harness(null, { humanRoster: roster });
-  h.prepare(false, false, true);
-  for (const [, attributes] of h.app.innerHTML.matchAll(/<input\b([^>]*)>/g)) {
-    if (/\bname="player[12]"/.test(attributes)) assert.ok(/\btype="hidden"/.test(attributes) || /\bdisabled\b/.test(attributes));
-  }
-  await h.submit({ level1: 'hard', level2: 'easy', player1: 'Injected name 1', player2: 'Injected name 2', 'series-count': 2 });
-  const players = h.context.session.game.players;
-  assert.deepEqual(Array.from(players, p => p.name), ['IA 1', 'IA 2']);
-  assert.deepEqual(Array.from(players, p => p.level), ['hard', 'easy']);
-  assert.ok(players.every(p => p.controller === 'ai'));
-  assert.deepEqual(structuredClone(h.context.humanRoster), roster);
-  assert.ok(!h.context.humanRoster.names.includes('IA 1'));assert.ok(!h.context.humanRoster.names.includes('IA 2'));
-  assert.ok(!h.context.humanRoster.names.includes('Injected name 1'));
-});
+for(const first of AI_LEVELS) for(const second of AI_LEVELS) {
+  test(`two-IA single game applies ${first.id}/${second.id} and preserves human names`, async () => {
+    const roster = rememberHumanNames(loadHumanRoster(null), ['Anaïs','Noé'], null);
+    const h=harness(null,{humanRoster:roster});h.prepare();
+    await h.submit({controller1:'ai',controller2:'ai',level1:first.id,level2:second.id,
+      player1:'Injected name 1',player2:'Injected name 2','series-count':100});
+    const players=h.context.session.game.players;
+    assert.deepEqual(Array.from(players,p=>p.name),['IA 1','IA 2']);
+    assert.deepEqual(Array.from(players,p=>p.level),[first.id,second.id]);
+    assert.ok(players.every(p=>p.controller==='ai'));
+    assertOriginal(h.context.session.game);
+    assert.deepEqual(structuredClone(h.context.humanRoster),roster);
+  });
+}
 
 test('invalid saved-name indices fall back to normalized new human names without selecting a different person', async () => {
   const roster = rememberHumanNames(loadHumanRoster(null), ['Anaïs', 'Noé'], null);
@@ -584,4 +358,81 @@ test('a removed current-session name stays absent when preparation is reopened',
   assert.ok(!h.context.humanRoster.names.includes('Camille'));
   h.prepare(true);assert.ok(!h.context.humanRoster.names.includes('Camille'));
   assert.deepEqual(saved, snapshot);assert.equal(h.saves.length, 0);
+});
+
+for(const count of [5,10]) {
+  test(`a ${count}-token rematch keeps its format after the next-game preference changes`, async () => {
+    const saved=sessionFor(ORIGINAL_START_MODE,getGameSet('reference',count).geometryVersion), before=structuredClone(saved);
+    const h=harness(saved,{tokenCountPreference:count===5?10:5,starterDraws:[1]});
+    h.prepare(true,true);assert.match(h.app.innerHTML,new RegExp(`${count} pions`));
+    await h.submit({'token-count':count===5?10:5});
+    assertOriginal(h.context.session.game,1,count);assert.deepEqual(saved,before);
+  });
+  test(`a new ${count}-token game follows the preference rather than the existing game format`, async () => {
+    const saved=sessionFor(ORIGINAL_START_MODE,getGameSet('reference',count===5?10:5).geometryVersion), before=structuredClone(saved);
+    const h=harness(saved,{tokenCountPreference:count});h.prepare(true);
+    assert.match(h.app.innerHTML,new RegExp(`${count} pions`));
+    await h.submit({'token-count':count===5?10:5});assertOriginal(h.context.session.game,0,count);assert.deepEqual(saved,before);
+  });
+}
+
+for(const [stored,expected] of [[null,10],['5',5],['10',10],['6',10],['05',10],['',10],['unknown',10]]) {
+  test(`token-format preference ${String(stored)} loads as ${expected}`, () => {
+    const context=vm.createContext({localStorage:{getItem:()=>stored}});
+    vm.runInContext(between('let tokenCountPreference =','\nlet humanRoster ='),context);
+    assert.equal(vm.runInContext('tokenCountPreference',context),expected);
+  });
+}
+
+function formatScreensHarness({count=10,saved=null,incompatible=false,blocked=false}={}) {
+  const changes=new Map(),writes=[],previews=[];
+  const countControl={value:String(count),addEventListener:(event,callback)=>changes.set(event,callback)};
+  const status={textContent:''};
+  const app={innerHTML:'',querySelector:selector=>selector==='[name="token-count"]'?countControl:selector==='#game-options-status'?status:null};
+  const context=vm.createContext({app,tokenCountPreference:count,session:saved,incompatibleSavedGame:incompatible,
+    brand:'CASCADO',originalFormatLabel:value=>value===5?'5 pions · une glissière':'10 pions · deux glissières',
+    stopMotion(){},audioOption:()=>'',bindAudioOption(){},focusFirst(){},getGameSet,tokenTotal,
+    sound:{enabled:true,volume:35},musicEnabled:true,musicVolume:20,
+    SOUND_PREFERENCE_KEY:'sound',SOUND_VOLUME_KEY:'sound-volume',MUSIC_ENABLED_KEY:'music',MUSIC_VOLUME_KEY:'music-volume',
+    rulesPreviewMarkup({geometryVersion}){previews.push(geometryVersion);return '';},
+    localStorage:{setItem(key,value){if(blocked)throw new Error('Storage blocked');writes.push([key,value]);}},
+  });
+  vm.runInContext(between('function renderOptions()','\nfunction saveAudioPreference(')
+    +between('function renderRules()','\nasync function confirmReveal'),context);
+  return {context,app,writes,previews,status,
+    options:()=>vm.runInContext('renderOptions()',context),rules:()=>vm.runInContext('renderRules()',context),
+    choose(value){countControl.value=String(value);changes.get('change')({target:countControl});},
+  };
+}
+
+for(const count of [5,10]) test(`options persist the ${count}-token format without changing the saved match`, () => {
+  const saved=sessionFor(ORIGINAL_START_MODE,getGameSet('reference',count===5?10:5).geometryVersion), before=structuredClone(saved);
+  const h=formatScreensHarness({saved});h.options();h.choose(count);
+  assert.equal(h.context.tokenCountPreference,count);assert.deepEqual(h.writes,[['ddc-token-count',String(count)]]);
+  assert.deepEqual(saved,before);
+  assert.doesNotMatch(h.app.innerHTML,/name="(?:game-set|start-mode|token-order|game-mode)"/);
+  h.choose(6);assert.equal(h.context.tokenCountPreference,count);assert.equal(h.writes.length,1);
+});
+
+test('optional preference-storage failure keeps the chosen format for the current window',()=>{
+  const h=formatScreensHarness({blocked:true});h.options();h.choose(5);
+  assert.equal(h.context.tokenCountPreference,5);assert.deepEqual(h.writes,[]);
+  assert.match(h.status.textContent,/cette fenêtre/);
+});
+
+for(const count of [5,10]) for(const hasCurrentMatch of [false,true]) {
+  test(`${count}-token rules and 3D preview follow ${hasCurrentMatch?'the current match':'the next-game preference'}`,()=>{
+    const saved=hasCurrentMatch?sessionFor(ORIGINAL_START_MODE,getGameSet('reference',count).geometryVersion):null;
+    const h=formatScreensHarness({saved,count:hasCurrentMatch?(count===5?10:5):count});h.rules();
+    assert.deepEqual(h.previews,[getGameSet('reference',count).geometryVersion]);
+    assert.match(h.app.innerHTML,new RegExp(count===5?'Chacun possède cinq pions':'Chacun possède dix pions'));
+    assert.match(h.app.innerHTML,new RegExp(count===5?'sors les cinq pions':'sors les dix pions'));
+  });
+}
+
+test('rules ignore the format of an incompatible old match and preview the selected original format',()=>{
+  const saved=sessionFor(null,PREVIOUS_GEOMETRY_VERSION), before=structuredClone(saved);
+  const h=formatScreensHarness({saved,incompatible:true,count:10});h.rules();
+  assert.deepEqual(h.previews,[GEOMETRY_VERSION]);assert.match(h.app.innerHTML,/Chacun possède dix pions/);
+  assert.deepEqual(saved,before);
 });

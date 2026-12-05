@@ -133,7 +133,8 @@ function harness(options = {}) {
       state.requests.push(url);
       if (options.fetchGate) await options.fetchGate.promise;
       if (options.fetchError) throw new Error('Offline');
-      return { ok: !options.httpError, arrayBuffer: async () => Object.assign(new ArrayBuffer(8), { asset: url }) };
+      return { ok: !options.httpError,
+        arrayBuffer: async () => Object.assign(new ArrayBuffer(8), { asset: url }) };
     },
   });
   return { player, state };

@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
-import { createGame, ONE_PIECE_MODE } from '../src/engine.js';
+import { createGame } from '../src/engine.js';
+import { GEOMETRY_VERSION, ORIGINAL_FIVE_GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION, MIRROR_GEOMETRY_VERSION } from '../src/geometry.js';
+import { configureStartingPosition, normalizeStartConfig, ORIGINAL_START_MODE, MIROIR50_START_MODE } from '../src/starting-position.js';
+import { configureStartingTokens, tokenOrderMode } from '../src/starting-tokens.js';
+import { seriesOf, createSeries } from '../src/series.js';
+import { tokenTotal } from '../src/tokens.js';
 import { newSession } from '../src/flow.js';
 import { configurePlayers, playerSettings } from '../src/players.js';
 import { loadHumanRoster, mergeHumanNames, rememberHumanNames, hasStoredHumanRoster, removeHumanName } from '../src/player-roster.js';
@@ -25,13 +30,13 @@ function bootHarness({ saved = null, statistics = { profiles: [] }, statisticsEr
   const calls = { loadGame: 0, loadStatistics: 0, rosterWrites: 0, mask: 0, home: 0, pwa: 0, persist: [], failures: [] };
   const app = { dataset: {} };
   const context = vm.createContext({
-    app, session: null, storageReady: false, ONE_PIECE_MODE,
+    app, session: null, storageReady: false, incompatibleSavedGame:false,
+    GEOMETRY_VERSION, ORIGINAL_FIVE_GEOMETRY_VERSION, ORIGINAL_START_MODE, normalizeStartConfig, tokenOrderMode, tokenTotal, seriesOf,
     humanRoster: loadHumanRoster(storage), playerSettings, mergeHumanNames,
     hasStoredHumanRoster: (suppliedStorage = storage) => hasStoredHumanRoster(suppliedStorage),
     rememberHumanNames: (roster, names) => rememberHumanNames(roster, names, storage),
     async loadGame() { calls.loadGame++; return saved; },
     async loadStatistics() { calls.loadStatistics++; if (statisticsError) throw statisticsError; return statistics; },
-    upgradeGameGeometry: () => false,
     ensureLegacyStatisticsIdentity: async () => false,
     renderMask() { calls.mask++; }, renderHome() { calls.home++; },
     setupPWA() { calls.pwa++; },
@@ -46,17 +51,20 @@ function mixedLegacySave() {
   const game = configurePlayers(createGame(['  E\u0301lodie  Martin  ', 'Ancienne IA'], 0),
     [{ controller: 'human' }, { controller: 'ai', level: 'hard' }]);
   // Old saves can lack a controller; their first place must remain human.
+  configureStartingPosition(game,{mode:ORIGINAL_START_MODE});
   delete game.players[0].controller;
   return newSession(game);
 }
 
-test('startup keeps characters from a One Piece save out of the classic roster', async () => {
-  const game = createGame(['Nami', 'Zoro'], 0, undefined, { gameMode: ONE_PIECE_MODE });
-  game.characters = ['nami', 'zoro'];
-  const h = bootHarness({ saved: newSession(game) });
+test('startup preserves an unsupported legacy mode without importing its former player identities', async () => {
+  const game = createGame(['Ancien A', 'Ancien B']);
+  game.gameMode = 'legacy-mode';
+  const saved=newSession(game), before=structuredClone(saved);
+  const h = bootHarness({ saved });
   await h.boot();
   assert.deepEqual(JSON.parse(h.preferences.get(KEY)).names, []);
-  assert.equal(h.calls.mask, 1);
+  assert.equal(h.calls.mask, 0);assert.equal(h.calls.home,1);assert.equal(h.context.incompatibleSavedGame,true);
+  assert.deepEqual(saved,before);assert.deepEqual(h.calls.persist,[]);
   assert.deepEqual(h.calls.failures, []);
 });
 
@@ -177,4 +185,31 @@ test('a corrupt roster is recovered once, then later historical names are not im
   const reopened = bootHarness({ preferences, statistics: { profiles: [{ name: 'New historical name', controller: 'human' }] } });
   await reopened.boot();assert.equal(reopened.calls.loadStatistics, 0);assert.equal(reopened.calls.rosterWrites, 0);
   assert.deepEqual(loadHumanRoster(reopened.storage).names, ['Anaïs']);
+});
+
+for(const kind of ['previous','reference','shuffled','series','missing-start']) {
+  test(`startup preserves an incompatible ${kind} match without migration or resume`, async () => {
+    let game;
+    if(kind==='previous') game=createGame(['Ancien A','Ancien B'],0,PREVIOUS_GEOMETRY_VERSION);
+    else if(kind==='reference') game=configureStartingPosition(createGame(['Ancien A','Ancien B'],0,REFERENCE_GEOMETRY_VERSION),{mode:ORIGINAL_START_MODE});
+    else game=createGame(['Ancien A','Ancien B']);
+    if(kind!=='missing-start' && !game.startConfig && game.geometryVersion===GEOMETRY_VERSION) configureStartingPosition(game,{mode:ORIGINAL_START_MODE});
+    if(kind==='shuffled') configureStartingTokens(game,'shuffled',123);
+    if(kind==='series') game.series=createSeries(8,{id:'old-series',firstStarter:0});
+    const saved=newSession(game), before=structuredClone(saved), h=bootHarness({saved});
+    await h.boot();
+    assert.equal(h.context.session,saved);assert.deepEqual(saved,before);
+    assert.equal(h.context.incompatibleSavedGame,true);
+    assert.equal(h.calls.home,1);assert.equal(h.calls.mask,0);
+    assert.deepEqual(h.calls.persist,[]);assert.deepEqual(h.calls.failures,[]);
+    assert.ok(h.context.humanRoster.names.includes('Ancien A'),'saved human names remain recoverable');
+  });
+}
+
+test('startup accepts the original five-token format without changing its pose or provenance', async () => {
+  const game=configureStartingPosition(createGame(['Camille','Léa'],1,ORIGINAL_FIVE_GEOMETRY_VERSION),{mode:ORIGINAL_START_MODE});
+  const saved=newSession(game), before=structuredClone(saved), h=bootHarness({saved});
+  await h.boot();
+  assert.equal(h.context.incompatibleSavedGame,false);assert.equal(h.calls.mask,1);assert.equal(h.calls.home,0);
+  assert.deepEqual(saved,before);assert.deepEqual(h.calls.persist,[]);assert.deepEqual(h.calls.failures,[]);
 });

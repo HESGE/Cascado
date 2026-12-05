@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
-import { createGame, ONE_PIECE_MODE } from '../src/engine.js';
+import { createGame } from '../src/engine.js';
 import { acceptReveal, closeDecidedTurn, newSession } from '../src/flow.js';
 import { configurePlayers, isAIPlayer, singleHumanIndex } from '../src/players.js';
 import { createSeries, seriesOf, seriesGameId, recordSeriesResult, createNextSeriesGame } from '../src/series.js';
@@ -10,6 +10,7 @@ import { tokenTotal } from '../src/tokens.js';
 import { aiSpeedProfile } from '../src/ai-speed.js';
 import { getResultSound } from '../src/result-sound.js';
 import { getGameSet, gameSetIdForGeometry } from '../src/game-sets.js';
+import { GEOMETRY_VERSION, ORIGINAL_FIVE_GEOMETRY_VERSION } from '../src/geometry.js';
 
 const source = await readFile(new URL('../src/app.js', import.meta.url), 'utf8');
 function between(start, end) {
@@ -23,7 +24,7 @@ function between(start, end) {
 // Storage completion is controlled; sound output is observed at its public API.
 // Audio hardware/asset playback belongs to sound.test.js, while this suite
 // verifies when the app is permitted to disclose and announce the outcome.
-const routing = between('const gameSetLabel =', '\n// Keep the controls connected')
+const routing = between('const originalFormatLabel =', '\n// Keep the controls connected')
   + between('function playRevealedResultSound()', '\nfunction startingProtocolInfo(')
   + between('function renderSeriesSummary(', '\nfunction renderRules(')
   + between('async function confirmReveal(', '\nfunction interrupt(')
@@ -87,7 +88,7 @@ function harness(session = finished(), options = {}) {
     aiSpeed: options.aiSpeed ?? 'normal', selected: null, contacts: new Set(), keys: new Set(), blockers: new Set(),
     statisticsReturn: 'result', brand: '<div>CASCADO</div>',
     acceptReveal, closeDecidedTurn, isAIPlayer, getResultSound, seriesOf, recordSeriesResult, createNextSeriesGame, newSession,
-    tokenTotal, aiSpeedProfile, getGameSet, gameSetIdForGeometry, ONE_PIECE_MODE,
+    tokenTotal, aiSpeedProfile, getGameSet, gameSetIdForGeometry, GEOMETRY_VERSION, ORIGINAL_FIVE_GEOMETRY_VERSION,
     symbol: value => value, escape: value => String(value), focusFirst() {},
     seriesScore: () => '', speedSlot: () => '',
     hasAI: () => [0, 1].some(index => isAIPlayer(context.session.game, index)),

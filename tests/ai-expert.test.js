@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AI_LEVELS, chooseAIMove } from '../src/ai.js';
-import { createGame, getView, rotate, endTurn } from '../src/engine.js';
-import { GEOMETRY_VERSION, MIRROR_GEOMETRY_VERSION, OUTPUT_GATE, gates, physicalAngleFor, notchAngle, angularDistance } from '../src/geometry.js';
+import { createGame as createVersionedGame, getView, rotate, endTurn } from '../src/engine.js';
+import { REFERENCE_GEOMETRY_VERSION as GEOMETRY_VERSION, MIRROR_GEOMETRY_VERSION, OUTPUT_GATE, gates, physicalAngleFor, notchAngle, angularDistance } from '../src/geometry.js';
 import { nextBySeries, tokenNumber, tokenSeries, tokenTotal } from '../src/tokens.js';
+
+// These saved trajectories describe the former Référence reconstruction.
+const createGame = (players, starter, version = GEOMETRY_VERSION) => createVersionedGame(players, starter, version);
 
 function freeze(value) {
   if (!value || typeof value !== 'object') return value;

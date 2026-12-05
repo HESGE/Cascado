@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createGame, rotate, allowedWheels, endTurn } from '../src/engine.js';
-import { GEOMETRY_VERSION, MIRROR_GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION,
+import { GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION, ORIGINAL_PHOTO_DELTAS, MIRROR_GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION,
   PREVIOUS_GEOMETRY_VERSION, WHEELS, wheelsFor, inputGates, boardHeightFor,
   queuePosition, trayPosition, trayEntry, normalizeAngle, angularDistance, notchAngle } from '../src/geometry.js';
 import { tokenTotal, seriesCount } from '../src/tokens.js';
@@ -18,9 +18,10 @@ const mirrorGame = (seed = 1, round = 1, starter = 0) =>
 
 test('published set identities are strict, modern geometry differs only in the five fixed phases', () => {
   assert.deepEqual(GAME_SETS.map(set => [set.id, set.label, set.geometryVersion]), [
-    ['reference', 'Référence', GEOMETRY_VERSION], ['miroir-50', 'Miroir 50', MIRROR_GEOMETRY_VERSION],
+    ['reference', 'Original', GEOMETRY_VERSION],
   ]);
-  assert.deepEqual(wheelsFor(GEOMETRY_VERSION).map(wheel => wheel.delta), [75, 90, 90, 20, 15]);
+  assert.deepEqual(wheelsFor(GEOMETRY_VERSION).map(wheel => wheel.delta), ORIGINAL_PHOTO_DELTAS);
+  assert.deepEqual(wheelsFor(REFERENCE_GEOMETRY_VERSION).map(wheel => wheel.delta), [75, 90, 90, 20, 15]);
   assert.deepEqual(wheelsFor(MIRROR_GEOMETRY_VERSION).map(wheel => wheel.delta), [180, 0, 90, 45, 36]);
   for (const [index, wheel] of wheelsFor(MIRROR_GEOMETRY_VERSION).entries()) {
     const { delta: _delta, ...shape } = wheel;
@@ -177,7 +178,7 @@ test('strict Miroir provenance rejects arbitrary starts, corruption, geometry/se
 });
 
 test('older saved Reference mechanisms and missing legacy set identities keep their original profile and pose', () => {
-  for (const version of [GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION]) {
+  for (const version of [REFERENCE_GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION]) {
     const game = createGame(['A', 'B'], 0, version);
     assert.equal(gameSetIdForGeometry(version), 'reference');
     delete game.gameSetId;

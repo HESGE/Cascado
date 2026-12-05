@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createGame as createVersionedGame, allowedWheels, rotate, endTurn, getView, adjudicateExitBatch, upgradeGameGeometry } from '../src/engine.js';
 import {
   BOARD, WHEELS, LINKS, INPUT_GATE, OUTPUT_GATE, angularDistance,
-  GEOMETRY_VERSION, PREVIOUS_GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS, wheelsFor,
+  GEOMETRY_VERSION, REFERENCE_GEOMETRY_VERSION, ORIGINAL_PHOTO_DELTAS, ORIGINAL_PHOTO_START_ANGLES,
+  PREVIOUS_GEOMETRY_VERSION, LEGACY_GEOMETRY_VERSION, SUPPORTED_GEOMETRY_VERSIONS, wheelsFor,
   centerFor, gates, notchAngle as versionedNotchAngle,
   physicalAngleFor as versionedPhysicalAngleFor, slotPosition as versionedSlotPosition,
 } from '../src/geometry.js';
@@ -14,11 +15,13 @@ const notchAngle = (...args) => versionedNotchAngle(...args, LEGACY_GEOMETRY_VER
 const physicalAngleFor = (...args) => versionedPhysicalAngleFor(...args, LEGACY_GEOMETRY_VERSION);
 const slotPosition = (...args) => versionedSlotPosition(...args, LEGACY_GEOMETRY_VERSION);
 
-test('new games use video-derived v1.5 while both prior profiles remain available', () => {
-  assert.equal(GEOMETRY_VERSION, 'ddc-v1.5');
+test('new games use the photographed original while earlier saved profiles remain available', () => {
+  assert.equal(GEOMETRY_VERSION, 'ddc-original-photos-v1');
   assert.equal(createVersionedGame().geometryVersion, GEOMETRY_VERSION);
+  assert.deepEqual(createVersionedGame().angles, ORIGINAL_PHOTO_START_ANGLES);
   assert.equal(createGame().geometryVersion, LEGACY_GEOMETRY_VERSION);
-  assert.deepEqual(wheelsFor().map(wheel => wheel.delta), [75, 90, 90, 20, 15]);
+  assert.deepEqual(wheelsFor().map(wheel => wheel.delta), ORIGINAL_PHOTO_DELTAS);
+  assert.deepEqual(wheelsFor(REFERENCE_GEOMETRY_VERSION).map(wheel => wheel.delta), [75, 90, 90, 20, 15]);
   assert.deepEqual(wheelsFor(PREVIOUS_GEOMETRY_VERSION).map(wheel => wheel.delta), [180, 60, 90, 45, 36]);
   assert.deepEqual(wheelsFor(LEGACY_GEOMETRY_VERSION).map(wheel => wheel.delta), [90, 36, 45, 45, 36]);
   for (const version of ['ddc-v1', 'unknown', null]) {
